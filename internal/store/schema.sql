@@ -1,0 +1,145 @@
+-- 本地缓存库：权威数据在用户网盘，本库用于列表、搜索、会话与同步状态。
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    baidu_uk      TEXT    NOT NULL UNIQUE,
+    display_name  TEXT    NOT NULL DEFAULT '',
+    access_token  BLOB    NOT NULL,
+    refresh_token BLOB    NOT NULL,
+    token_expires INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL,
+    last_login_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS folders (
+    id        TEXT    PRIMARY KEY,
+    user_id   INTEGER NOT NULL,
+    parent_id TEXT,
+    name      TEXT    NOT NULL,
+    position  INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_unique ON folders(user_id, IFNULL(parent_id,''), name);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+    id          TEXT    PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    url         TEXT    NOT NULL,
+    url_norm    TEXT    NOT NULL,
+    title       TEXT    NOT NULL DEFAULT '',
+    description TEXT    NOT NULL DEFAULT '',
+    folder_id   TEXT,
+    favorite    INTEGER NOT NULL DEFAULT 0,
+    status      TEXT    NOT NULL DEFAULT 'ok',
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bookmarks_dedupe ON bookmarks(user_id, url_norm);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_user_time ON bookmarks(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_folder ON bookmarks(user_id, folder_id);
+
+CREATE TABLE IF NOT EXISTS tags (
+    id      TEXT    PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    name    TEXT    NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tags_unique ON tags(user_id, name);
+
+CREATE TABLE IF NOT EXISTS bookmark_tags (
+    bookmark_id TEXT NOT NULL REFERENCES bookmarks(id) ON DELETE CASCADE,
+    tag_id      TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (bookmark_id, tag_id)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS bookmarks_fts USING fts5(
+    bookmark_id UNINDEXED,
+    user_id     UNINDEXED,
+    title,
+    description,
+    url,
+    tags,
+    tokenize='trigram'
+);
+
+CREATE TABLE IF NOT EXISTS clipboard_entries (
+    id         TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    type       TEXT    NOT NULL,
+    content    TEXT    NOT NULL DEFAULT '',
+    file_name  TEXT    NOT NULL DEFAULT '',
+    file_size  INTEGER NOT NULL DEFAULT 0,
+    sha256     TEXT    NOT NULL DEFAULT '',
+    device     TEXT    NOT NULL DEFAULT 'web',
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clipboard_user_time ON clipboard_entries(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS tools (
+    id       TEXT    PRIMARY KEY,
+    user_id  INTEGER NOT NULL,
+    name     TEXT    NOT NULL,
+    url      TEXT    NOT NULL,
+    icon     TEXT    NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_tools_user ON tools(user_id, position);
+
+CREATE TABLE IF NOT EXISTS uploads (
+    id         TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    path       TEXT    NOT NULL,
+    size       INTEGER NOT NULL,
+    upload_id  TEXT    NOT NULL DEFAULT '',
+    block_list TEXT    NOT NULL DEFAULT '',
+    done       TEXT    NOT NULL DEFAULT '[]',
+    state      TEXT    NOT NULL DEFAULT 'uploading',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_uploads_user ON uploads(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    user_id      INTEGER PRIMARY KEY,
+    revision     INTEGER NOT NULL DEFAULT 0,
+    dirty        INTEGER NOT NULL DEFAULT 0,
+    dirty_at     INTEGER NOT NULL DEFAULT 0,
+    last_sync_at INTEGER NOT NULL DEFAULT 0,
+    last_error   TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+    token_hash   TEXT    PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label        TEXT    NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS history_events (
+    user_id    INTEGER NOT NULL,
+    dedupe_key TEXT    NOT NULL,
+    url        TEXT    NOT NULL,
+    title      TEXT    NOT NULL DEFAULT '',
+    visit_time INTEGER NOT NULL,
+    source     TEXT    NOT NULL DEFAULT 'extension',
+    PRIMARY KEY (user_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS idx_history_user_time ON history_events(user_id, visit_time DESC);
+
+-- 登录前的隐私政策/服务条款同意记录（token 用于关联本次 OAuth 流程）
+CREATE TABLE IF NOT EXISTS consent_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token       TEXT    NOT NULL,
+    user_id     INTEGER,
+    baidu_uk    TEXT,
+    ip          TEXT    NOT NULL DEFAULT '',
+    user_agent  TEXT    NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_consent_user ON consent_logs(user_id);

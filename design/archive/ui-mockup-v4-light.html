@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的书签 · 原型 v4（全浅色 · 手工精修）</title>
+<style>
+  /* ── 设计基调：全浅色 ───────────────────── */
+  :root{
+    --side:#ffffff; --side-ink:#3d4557; --side-mut:#9aa2b4; --side-line:#eef0f5;
+    --bg:#f7f8fb; --panel:#ffffff; --line:#e8ebf1;
+    --ink:#182033; --ink-2:#5b6478; --ink-3:#98a0b3;
+    --acc:#5b5bd6; --acc-2:#7c5ce0; --acc-soft:#efefff;
+    --gold:#f2a33c;
+    --sh-1:0 1px 2px rgba(23,30,55,.05);
+    --sh-2:0 10px 30px -12px rgba(23,30,55,.18);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+    background:linear-gradient(180deg,#f8f9fc,#eef1f7); color:var(--ink);
+    display:flex; -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:#dcdcff}
+
+  /* ── 左侧浅色导航 ────────────────────── */
+  nav{
+    width:256px; flex:none; background:var(--side); color:var(--side-ink);
+    border-right:1px solid var(--side-line);
+    display:flex; flex-direction:column; padding:20px 14px 14px; overflow-y:auto;
+  }
+  .brand{display:flex;align-items:center;gap:10px;padding:2px 10px 18px}
+  .brand .mark{
+    width:34px;height:34px;border-radius:11px;flex:none;
+    background:linear-gradient(135deg,var(--acc),var(--acc-2));
+    box-shadow:0 6px 16px -4px rgba(91,91,214,.45);
+    display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;
+  }
+  .brand b{color:var(--ink);font-size:15.5px;letter-spacing:.02em}
+  .brand small{display:block;color:var(--side-mut);font-size:11px;font-weight:400;margin-top:1px}
+
+  .sec{font-size:10.5px;letter-spacing:.14em;color:#a6adc0;text-transform:uppercase;margin:20px 10px 7px}
+  .item{
+    display:flex;align-items:center;gap:10px;padding:8px 11px;border-radius:10px;
+    font-size:13.5px;cursor:pointer;position:relative;transition:background .15s,color .15s;
+  }
+  .item:hover{background:#f4f5f9;color:var(--ink)}
+  .item.on{background:var(--acc-soft);color:var(--acc);font-weight:650}
+  .item.on::before{content:"";position:absolute;left:-14px;top:7px;bottom:7px;width:3px;border-radius:3px;background:linear-gradient(var(--acc),var(--acc-2))}
+  .item .ic{width:18px;text-align:center}
+  .item .n{margin-left:auto;font-size:11px;color:var(--side-mut);background:#f1f3f8;border-radius:999px;padding:1px 8px}
+  .item.on .n{background:#e3e2fb;color:var(--acc)}
+  .sub{margin-left:22px;border-left:1px solid var(--side-line);padding-left:8px}
+  .sub .item{padding:6px 10px;font-size:13px}
+
+  .tagwrap{display:flex;flex-wrap:wrap;gap:6px;padding:2px 10px}
+  .tagchip{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:2.5px 10px;cursor:pointer;transition:.15s;background:#fff}
+  .tagchip:hover{color:var(--acc);border-color:#c9c8f5;background:var(--acc-soft)}
+
+  .me{
+    margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 10px;
+    border-top:1px solid var(--side-line);cursor:pointer;border-radius:12px;transition:.15s;
+  }
+  .me:hover{background:#f4f5f9}
+  .me .av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#f2a33c,#e05c5c);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700}
+  .me .nm{color:var(--ink);font-size:13px;font-weight:600;line-height:1.2}
+  .me .st{font-size:11px;color:var(--side-mut)}
+
+  /* ── 右侧主区 ────────────────────────── */
+  main{flex:1;min-width:0;overflow-y:auto;padding:26px 34px 40px}
+  .top{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+  .crumb{font-size:13px;color:var(--ink-3)}
+  .crumb b{color:var(--ink);font-weight:650;font-size:14.5px}
+  .crumb .sep{margin:0 7px;opacity:.45}
+
+  .search{
+    margin-left:auto;display:flex;align-items:center;gap:9px;
+    background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:9px 16px;width:340px;box-shadow:var(--sh-1);transition:.2s;
+  }
+  .search:focus-within{border-color:#b9b8f2;box-shadow:0 0 0 4px rgba(91,91,214,.10)}
+  .search input{border:0;outline:0;background:none;font-size:13.5px;width:100%;color:var(--ink)}
+  .search kbd{font-size:10.5px;color:var(--ink-3);border:1px solid var(--line);border-radius:6px;padding:1px 6px;background:var(--bg)}
+
+  .iconbtn{
+    width:36px;height:36px;border-radius:11px;border:1px solid var(--line);background:var(--panel);
+    display:grid;place-items:center;cursor:pointer;color:var(--ink-2);box-shadow:var(--sh-1);transition:.15s;
+  }
+  .iconbtn:hover{color:var(--acc);border-color:#c9c8f5}
+
+  .cta{
+    display:flex;align-items:center;gap:7px;border:0;cursor:pointer;color:#fff;
+    background:linear-gradient(135deg,var(--acc),var(--acc-2));
+    padding:9px 16px;border-radius:12px;font-size:13.5px;font-weight:650;
+    box-shadow:0 8px 20px -6px rgba(91,91,214,.5);transition:.15s;
+  }
+  .cta:hover{transform:translateY(-1px);box-shadow:0 10px 24px -6px rgba(91,91,214,.6)}
+  .cta:active{transform:none}
+
+  /* ── 网格卡片 ────────────────────────── */
+  .head{display:flex;align-items:baseline;gap:10px;margin:6px 2px 14px}
+  .head h2{font-size:17px;font-weight:700;letter-spacing:-.01em}
+  .head span{font-size:12.5px;color:var(--ink-3)}
+  .view{margin-left:auto;display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:var(--sh-1)}
+  .view span{font-size:11.5px;padding:4px 10px;border-radius:8px;color:var(--ink-3);cursor:pointer}
+  .view .v-on{background:var(--ink);color:#fff}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+  .bk{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    padding:16px 16px 13px;box-shadow:var(--sh-1);cursor:pointer;position:relative;
+    transition:transform .18s,box-shadow .18s,border-color .18s;
+  }
+  .bk:hover{transform:translateY(-3px);box-shadow:var(--sh-2);border-color:#dfe2ec}
+  .bk:hover .go{opacity:1;transform:translate(0)}
+  .bk .go{
+    position:absolute;top:14px;right:14px;width:26px;height:26px;border-radius:8px;
+    display:grid;place-items:center;color:var(--acc);background:var(--acc-soft);
+    opacity:0;transform:translateY(4px);transition:.18s;font-size:12px;
+  }
+  .row1{display:flex;align-items:center;gap:11px;margin-bottom:11px}
+  .fav{
+    width:38px;height:38px;border-radius:12px;color:#fff;font-weight:800;font-size:15px;
+    display:grid;place-items:center;flex:none;box-shadow:0 4px 10px -3px rgba(23,30,55,.22);
+  }
+  .fav.g1{background:linear-gradient(135deg,#22b3d4,#0e8fba)}
+  .fav.g2{background:linear-gradient(135deg,#3ecf8e,#1ba36d)}
+  .fav.g3{background:linear-gradient(135deg,#7c5ce0,#5b5bd6)}
+  .fav.g4{background:linear-gradient(135deg,#f2a33c,#e05c5c)}
+  .fav.g5{background:linear-gradient(135deg,#5b8def,#3b6cd4)}
+  .tt{font-size:14px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+  .uu{font-size:12px;color:var(--ink-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .desc{font-size:12.5px;color:var(--ink-2);line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:19px}
+  .row2{display:flex;align-items:center;gap:6px;margin-top:12px}
+  .pill{font-size:11px;color:var(--acc);background:var(--acc-soft);border-radius:999px;padding:2.5px 9px;font-weight:550}
+  .dotline{font-size:11.5px;color:var(--ink-3);margin-left:auto}
+  .star{color:var(--gold);font-size:13px;margin-left:6px}
+
+  /* ── 弹窗 ────────────────────────────── */
+  dialog{border:0;border-radius:20px;padding:0;width:470px;box-shadow:0 30px 80px -20px rgba(23,30,55,.45)}
+  dialog::backdrop{background:rgba(23,30,55,.28);backdrop-filter:blur(3px)}
+  .dlg{padding:24px}
+  .dlg h3{font-size:16px;font-weight:700;margin-bottom:16px;letter-spacing:-.01em}
+  .dup{
+    display:flex;align-items:center;gap:9px;font-size:12.5px;color:#8a6116;
+    background:linear-gradient(180deg,#fff8e8,#fff3d6);border:1px solid #f0dca8;
+    border-radius:12px;padding:10px 13px;margin-bottom:15px;
+  }
+  .dup a{color:var(--acc);font-weight:600;text-decoration:none;cursor:pointer}
+  .lbl{font-size:11.5px;color:var(--ink-2);margin:0 2px 6px;display:flex;justify-content:space-between}
+  .lbl i{font-style:normal;color:var(--ink-3)}
+  .inp{
+    width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-size:13.5px;
+    background:var(--bg);color:var(--ink);outline:0;transition:.15s;margin-bottom:14px;
+  }
+  .inp:focus{border-color:#b9b8f2;box-shadow:0 0 0 4px rgba(91,91,214,.10);background:#fff}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+  .ghost{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:9px 16px;font-size:13px;cursor:pointer;color:var(--ink-2)}
+  .ghost:hover{color:var(--ink)}
+  .ok{border:0;background:linear-gradient(135deg,var(--acc),var(--acc-2));color:#fff;border-radius:12px;padding:9px 18px;font-size:13px;font-weight:650;cursor:pointer;box-shadow:0 8px 20px -6px rgba(91,91,214,.5)}
+
+  main::-webkit-scrollbar{width:10px}
+  main::-webkit-scrollbar-thumb{background:#d4d9e3;border-radius:8px;border:3px solid #eef1f7}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">
+    <div class="mark">书</div>
+    <div><b>我的书签</b><small>数据同步在百度网盘</small></div>
+  </div>
+
+  <div class="item on"><span class="ic">🏷</span>全部书签 <span class="n">128</span></div>
+  <div class="item"><span class="ic">⭐</span>收藏 <span class="n">9</span></div>
+  <div class="item"><span class="ic">🕘</span>浏览历史</div>
+
+  <div class="sec">工具</div>
+  <div class="item"><span class="ic">☁️</span>网盘 <span class="n">默认</span></div>
+  <div class="item"><span class="ic">📋</span>我的剪贴板 <span class="n">3</span></div>
+  <div class="item" style="color:var(--side-mut)"><span class="ic">✚</span>添加自定义工具</div>
+
+  <div class="sec">文件夹</div>
+  <div class="item"><span class="ic">📁</span>开发 <span class="n">41</span></div>
+  <div class="sub">
+    <div class="item on"><span class="ic">▸</span>Golang <span class="n">17</span></div>
+    <div class="item"><span class="ic">▸</span>前端 <span class="n">12</span></div>
+    <div class="item"><span class="ic">▸</span>数据库 <span class="n">9</span></div>
+  </div>
+  <div class="item"><span class="ic">📁</span>设计 <span class="n">23</span></div>
+  <div class="item"><span class="ic">📁</span>阅读 <span class="n">35</span></div>
+  <div class="item"><span class="ic">📁</span>工具 <span class="n">20</span></div>
+
+  <div class="sec">标签</div>
+  <div class="tagwrap">
+    <span class="tagchip">golang</span><span class="tagchip">self-hosted</span>
+    <span class="tagchip">教程</span><span class="tagchip">设计灵感</span>
+  </div>
+
+  <div class="me">
+    <div class="av">度</div>
+    <div><div class="nm">百度用户 ***275</div><div class="st">已同步 · 2 分钟前 · 32.1GB 可用</div></div>
+  </div>
+</nav>
+
+<main>
+  <div class="top">
+    <div class="crumb">全部书签 <span class="sep">/</span> 开发 <span class="sep">/</span> <b>Golang</b></div>
+    <div class="search">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--ink-3)"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+      <input placeholder="搜索标题、描述、URL、标签…">
+      <kbd>/</kbd>
+    </div>
+    <div class="iconbtn" title="导入">⬇</div>
+    <div class="iconbtn" title="导出">⬆</div>
+    <div class="cta" onclick="m.showModal()">＋ 添加书签</div>
+  </div>
+
+  <div class="head">
+    <h2>Golang</h2><span>17 个书签 · 按添加时间</span>
+    <div class="view"><span>列表</span><span class="v-on">卡片</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="bk">
+      <div class="go">↗</div>
+      <div class="row1">
+        <div class="fav g1">G</div>
+        <div style="min-width:0">
+          <div class="tt">The Go Programming Language — 官方文档</div>
+          <div class="uu">go.dev/doc/</div>
+        </div>
+      </div>
+      <div class="desc">Go 官方文档站：规范、标准库、教程与最佳实践，收藏率最高的入口。</div>
+      <div class="row2"><span class="pill">golang</span><span class="pill">文档</span><span class="dotline">11-20</span><span class="star">★</span></div>
+    </div>
+
+    <div class="bk">
+      <div class="go">↗</div>
+      <div class="row1">
+        <div class="fav g2">S</div>
+        <div style="min-width:0">
+          <div class="tt">SQLite FTS5 全文搜索入门</div>
+          <div class="uu">sqlite.org/fts5.html</div>
+        </div>
+      </div>
+      <div class="desc">FTS5 虚表、tokenizer 与排名函数；本项目搜索功能的技术底座。</div>
+      <div class="row2"><span class="pill">数据库</span><span class="pill">教程</span><span class="dotline">11-18</span></div>
+    </div>
+
+    <div class="bk">
+      <div class="go">↗</div>
+      <div class="row1">
+        <div class="fav g3">C</div>
+        <div style="min-width:0">
+          <div class="tt">chi — 轻量 Go HTTP 路由</div>
+          <div class="uu">github.com/go-chi/chi</div>
+        </div>
+      </div>
+      <div class="desc">标准库 net/http 生态下最常用的路由器，中间件友好、零反射。</div>
+      <div class="row2"><span class="pill">golang</span><span class="dotline">11-15</span></div>
+    </div>
+
+    <div class="bk">
+      <div class="go">↗</div>
+      <div class="row1">
+        <div class="fav g4">N</div>
+        <div style="min-width:0">
+          <div class="tt">Netscape Bookmark File Format 说明</div>
+          <div class="uu">msdn.microsoft.com/…/bookmark-html-format</div>
+        </div>
+      </div>
+      <div class="desc">Chrome / Firefox 书签导出的通用 HTML 格式规范，导入导出模块的依据。</div>
+      <div class="row2"><span class="pill">教程</span><span class="dotline">11-12</span></div>
+    </div>
+
+    <div class="bk">
+      <div class="go">↗</div>
+      <div class="row1">
+        <div class="fav g5">B</div>
+        <div style="min-width:0">
+          <div class="tt">百度网盘开放平台 · 开发者文档</div>
+          <div class="uu">pan.baidu.com/union/doc/</div>
+        </div>
+      </div>
+      <div class="desc">OAuth 授权、xpan 文件上传三步流与 filemanager 接口，同步引擎的依据。</div>
+      <div class="row2"><span class="pill">api</span><span class="pill">self-hosted</span><span class="dotline">11-10</span><span class="star">★</span></div>
+    </div>
+
+    <div class="bk" style="display:grid;place-items:center;border-style:dashed;color:var(--ink-3);background:transparent;box-shadow:none">
+      <div style="text-align:center;font-size:13px;line-height:1.8">
+        <div style="font-size:22px;margin-bottom:2px">＋</div>
+        粘贴链接快速收藏<br><span style="font-size:11.5px">Ctrl+V 或点击输入 URL</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<dialog id="m">
+  <div class="dlg">
+    <h3>添加书签</h3>
+    <div class="dup">⚠️ 已存在相似书签：<b>go.dev/doc</b> <a>跳转到已有</a> <span style="color:#b49a6a">/ 仍要添加</span></div>
+    <div class="lbl">URL</div>
+    <input class="inp" value="https://go.dev/doc/">
+    <div class="lbl">标题 <i>留空自动抓取网页标题</i></div>
+    <input class="inp" placeholder="自动获取中…">
+    <div class="cols">
+      <div><div class="lbl">文件夹</div>
+        <select class="inp"><option>开发 / Golang</option><option>开发 / 前端</option><option>阅读</option></select></div>
+      <div><div class="lbl">标签</div>
+        <input class="inp" value="golang, 文档"></div>
+    </div>
+    <div class="foot">
+      <button class="ghost" onclick="m.close()">取消</button>
+      <button class="ok">保存 · 5 秒后同步网盘</button>
+    </div>
+  </div>
+</dialog>
+
+</body>
+</html>

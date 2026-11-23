@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bookmark 扩展设置</title>
+    <style>
+      :root {
+        --primary: #1677ff;
+        --primary-hover: #4096ff;
+        --success: #52c41a;
+        --warning: #faad14;
+        --error: #ff4d4f;
+        --text: rgba(0, 0, 0, 0.88);
+        --text-2: rgba(0, 0, 0, 0.65);
+        --text-3: rgba(0, 0, 0, 0.45);
+        --border: #f0f0f0;
+        --border-2: #d9d9d9;
+        --bg: #f5f5f5;
+        --radius: 6px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+          'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        line-height: 1.5715;
+      }
+      .page {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 20px 48px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .page-hd {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 4px 2px 8px;
+      }
+      .logo {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: linear-gradient(180deg, #1677ff, #0958d9);
+        color: #fff;
+        font-size: 20px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+      }
+      .page-hd h1 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .page-hd .sub {
+        margin: 2px 0 0;
+        color: var(--text-3);
+        font-size: 13px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 20px 22px;
+      }
+      .card h2 {
+        margin: 0 0 14px;
+        font-size: 15px;
+        font-weight: 600;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      .field + .field {
+        margin-top: 16px;
+      }
+      .field label {
+        display: block;
+        margin-bottom: 6px;
+        font-weight: 500;
+      }
+      .input {
+        width: 100%;
+        border: 1px solid var(--border-2);
+        border-radius: var(--radius);
+        padding: 7px 12px;
+        font-size: 14px;
+        font-family: inherit;
+        color: var(--text);
+        outline: none;
+        background: #fff;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      .input:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.12);
+      }
+      .input::placeholder {
+        color: var(--text-3);
+      }
+      .help {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--text-3);
+        line-height: 1.6;
+      }
+      .token-row {
+        display: flex;
+        gap: 8px;
+      }
+      .token-row .input {
+        flex: 1;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 18px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        appearance: none;
+        border: 1px solid var(--border-2);
+        background: #fff;
+        color: var(--text);
+        border-radius: var(--radius);
+        padding: 5px 16px;
+        font-size: 14px;
+        line-height: 1.5715;
+        font-family: inherit;
+        cursor: pointer;
+        transition: all 0.15s;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) {
+        color: var(--primary);
+        border-color: var(--primary);
+      }
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--primary-hover);
+        border-color: var(--primary-hover);
+        color: #fff;
+      }
+      .btn.danger:hover:not(:disabled) {
+        color: var(--error);
+        border-color: var(--error);
+      }
+      .status {
+        font-size: 13px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: #fff;
+      }
+      .status.ok {
+        color: #389e0d;
+        border-color: #b7eb8f;
+        background: #f6ffed;
+      }
+      .status.err {
+        color: #cf1322;
+        border-color: #ffccc7;
+        background: #fff1f0;
+      }
+      .status.warn {
+        color: #d46b08;
+        border-color: #ffe58f;
+        background: #fffbe6;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .switch-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        font-weight: 500;
+      }
+      .switch-row input {
+        width: 16px;
+        height: 16px;
+        accent-color: var(--primary);
+        cursor: pointer;
+      }
+      .sync-box {
+        margin-top: 16px;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: #fafafa;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      #syncInfo {
+        font-size: 13px;
+        color: var(--text-2);
+        line-height: 1.7;
+        word-break: break-all;
+      }
+      .perm-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .perm-row code {
+        font-size: 12px;
+        background: #fafafa;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 3px 8px;
+        color: var(--text-2);
+        word-break: break-all;
+      }
+      .tag {
+        font-size: 12px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--text-3);
+        white-space: nowrap;
+      }
+      .tag.ok {
+        color: #389e0d;
+        border-color: #b7eb8f;
+        background: #f6ffed;
+      }
+      .tag.err {
+        color: #cf1322;
+        border-color: #ffccc7;
+        background: #fff1f0;
+      }
+      .notes {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--text-2);
+        font-size: 13px;
+        line-height: 1.9;
+      }
+      .notes a {
+        color: var(--primary);
+        text-decoration: none;
+      }
+      .notes a:hover {
+        text-decoration: underline;
+      }
+      .ft {
+        text-align: center;
+        color: var(--text-3);
+        font-size: 12px;
+        padding-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-hd">
+        <span class="logo">B</span>
+        <div>
+          <h1>Bookmark 扩展设置</h1>
+          <p class="sub">浏览历史增量同步 + 一键收藏，数据只发往你自己的书签服务</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2>服务连接</h2>
+        <div class="field">
+          <label for="baseUrl">服务地址</label>
+          <input id="baseUrl" class="input" type="text" spellcheck="false" placeholder="https://bookmark.example.com" />
+          <div class="help">
+            默认 <code>https://bookmark.example.com</code>；若部署在子路径，可写成
+            <code>https://example.com/bookmark</code>。
+          </div>
+        </div>
+        <div class="field">
+          <label for="token">API Token</label>
+          <div class="token-row">
+            <input id="token" class="input" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Web 端生成的 API Token" />
+            <button id="toggleToken" class="btn" type="button">显示</button>
+          </div>
+          <div class="help">
+            保存在 <code>chrome.storage.local</code>，仅作为 <code>Authorization: Bearer &lt;token&gt;</code>
+            请求头发往上面的服务地址，不会发送到其它站点。
+          </div>
+        </div>
+        <div class="row">
+          <button id="saveBtn" class="btn primary" type="button">保存</button>
+          <button id="testBtn" class="btn" type="button">测试连接</button>
+          <span id="status" class="status hidden"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>历史同步</h2>
+        <label class="switch-row" for="historySync">
+          <input id="historySync" type="checkbox" />
+          <span>启用每 5 分钟自动同步浏览历史</span>
+        </label>
+        <div class="help">
+          只上报 http/https 页面；单次上报 ≤ 500 条；游标仅在服务端返回 2xx 后推进，失败保留游标并指数退避。
+          首次同步默认只回溯最近 7 天。
+        </div>
+        <div class="sync-box">
+          <div id="syncInfo">同步状态加载中…</div>
+          <button id="resetBtn" class="btn danger" type="button">重置同步游标</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>域名授权</h2>
+        <div class="field">
+          <div class="perm-row">
+            <code id="originText">—</code>
+            <span id="permState" class="tag">检测中…</span>
+            <button id="authBtn" class="btn" type="button">授权访问该域名</button>
+          </div>
+          <div class="help">
+            manifest 默认只授权 <code>https://bookmark.example.com</code>。改用其它地址后需在这里手动授权（Chrome
+            要求由用户手势触发）；未授权时请求会被浏览器拦截并显示「网络错误」。
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>快捷键与权限</h2>
+        <ul class="notes">
+          <li>快捷收藏：<b>Ctrl+Shift+E</b>（macOS 为 <b>Command+Shift+E</b>）。若与浏览器快捷键冲突，到 <a id="shortcutLink" href="#">chrome://extensions/shortcuts</a> 重新绑定。</li>
+          <li>右键菜单：页面空白处或链接上右键 →「收藏到我的书签」。</li>
+          <li>权限用途：history（读取浏览历史）、storage（保存设置与游标）、alarms（5 分钟定时）、contextMenus（右键菜单）、notifications（收藏结果提示）、activeTab（读取当前页标题与地址）。</li>
+          <li>扩展内无远程代码、无 eval、无第三方脚本或 CDN，全部逻辑随扩展打包。</li>
+        </ul>
+      </section>
+
+      <footer class="ft">Bookmark 扩展 v1.0.0</footer>
+    </div>
+    <script src="common.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

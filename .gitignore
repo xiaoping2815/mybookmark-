@@ -1,0 +1,15 @@
+# 机密与本地数据 —— 永不入库
+configs/config.yaml
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# 构建产物
+/bookmarkd
+dist/
+# 本地 Go 工具链与构建缓存（不提交）
+.toolchain/
+.cache/
+.secrets/

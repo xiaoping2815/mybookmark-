@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Bookmark 快速收藏",
+  "version": "1.0.0",
+  "description": "把浏览历史增量同步到自建书签服务，并一键收藏当前页面。",
+  "minimum_chrome_version": "109",
+  "permissions": [
+    "history",
+    "storage",
+    "alarms",
+    "contextMenus",
+    "notifications",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://bookmark.example.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Bookmark 快速收藏",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "128": "icons/icon128.png"
+  },
+  "commands": {
+    "quick-bookmark": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+E",
+        "mac": "Command+Shift+E"
+      },
+      "description": "收藏当前页面到我的书签"
+    }
+  }
+}

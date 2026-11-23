@@ -1,0 +1,29 @@
+{{/* 登录页：模板集内只有本文件（无 layout），后端以独立页面方式渲染 content */}}
+{{define "content"}}
+<div class="auth">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="mark">书</span>
+      <span class="brand-tx"><b>我的书签</b><small>数据同步在百度网盘</small></span>
+    </div>
+
+    <h1 class="auth-title">登录</h1>
+    <p class="auth-sub">用百度网盘账号登录。书签、剪贴板与文件都保存在你自己的网盘里。</p>
+
+    {{with .Error}}<div class="alert alert-err" role="alert">⚠ {{.}}</div>{{end}}
+
+    <form method="post" action="/login/consent" class="consent-form">
+      <label class="agree">
+        <input type="checkbox" name="agree" value="1" required>
+        <span>我已阅读并同意 <a href="/privacy" target="_blank">《隐私政策》</a> 和 <a href="/terms" target="_blank">《服务条款》</a></span>
+      </label>
+      <button class="btn btn-p btn-block btn-lg" type="submit">百度网盘登录</button>
+    </form>
+
+    <p class="auth-note">授权后本应用只能访问自己的应用目录：<br><code>/我的应用数据/我的书签/</code></p>
+    {{with .BaseURL}}<p class="auth-base">服务地址 <code>{{.}}</code></p>{{end}}
+
+    <p class="auth-legal"><a href="/privacy">隐私政策</a> · <a href="/terms">服务条款</a></p>
+  </div>
+</div>
+{{end}}

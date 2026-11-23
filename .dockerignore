@@ -1,0 +1,10 @@
+.git
+.toolchain
+.cache
+data
+bin
+design
+docs
+extension
+*.md
+configs/config.yaml

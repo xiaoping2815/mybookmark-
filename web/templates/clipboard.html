@@ -1,0 +1,86 @@
+{{define "title"}}我的剪贴板 · 我的书签{{end}}
+
+{{define "content"}}
+<header class="topbar">
+  <div class="crumb"><b>我的剪贴板</b></div>
+  <div class="topbar-acts">
+    <span class="quota">文本单条 ≤ 1MB · 保留最近 {{.TextLimit}} 条 · 文件 ≤ {{.MaxFileHuman}}</span>
+    <a class="btn" href="/clipboard">刷新</a>
+  </div>
+</header>
+
+<div class="content">
+  <div class="clip-grid">
+    <section class="card panel clip-editor">
+      <div class="panel-hd"><h3>文本</h3><span class="muted">Ctrl+Enter 发送 · 页面内 Ctrl+V 自动填入</span></div>
+      <form method="post" action="/clipboard/text" id="clip-text-form">
+        <label class="lb" for="clip-content">内容 <i>单条 ≤ 1MB · 保留最近 {{.TextLimit}} 条</i></label>
+        <textarea class="ipt" id="clip-content" name="content" rows="7" placeholder="粘贴或输入文本，然后 Ctrl+Enter 发送…" required></textarea>
+        <div class="foot">
+          <span class="muted">Ctrl+Enter 发送 · 页面内 Ctrl+V 自动填入</span>
+          <button type="submit" class="btn btn-p">保存到剪贴板</button>
+        </div>
+      </form>
+
+      <hr class="hr">
+
+      <div class="panel-hd"><h3>文件</h3><span class="muted">≤ {{.MaxFileHuman}}，上传后可在任意设备下载</span></div>
+      <form method="post" action="/clipboard/file" enctype="multipart/form-data" id="clip-file-form">
+        <div class="dropzone dz-sm" id="clip-dropzone" tabindex="0" role="button" aria-label="拖拽或选择文件">
+          <input type="file" name="file" id="clip-file-input" hidden required>
+          <span class="dz-ic sm" aria-hidden="true">📎</span>
+          <span class="muted" id="clip-file-name">拖拽文件到此处，或点击选择</span>
+        </div>
+        <div class="foot">
+          <span class="muted">文件保存在网盘 clipboard/files/</span>
+          <button type="submit" class="btn btn-p">上传文件</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card panel clip-list">
+      <div class="panel-hd"><h3>最近条目</h3><span class="muted">共 {{len .Entries}} 条</span></div>
+      {{range .Entries}}
+      <article class="clip-item">
+        <div class="clip-meta">
+          <span class="chip">{{if .IsText}}文本{{else if .IsImage}}图片{{else}}文件{{end}}</span>
+          <span class="muted">{{.CreatedAt}}{{with .Device}} · {{.}}{{end}}</span>
+        </div>
+
+        {{if .IsText}}
+        <pre class="clip-text" id="clip-{{.ID}}">{{.Content}}</pre>
+        {{end}}
+
+        {{if .FileName}}
+        <div class="clip-file">
+          <span class="f-ic" aria-hidden="true">{{if .IsImage}}🖼{{else}}📎{{end}}</span>
+          <span class="clip-file-name">{{.FileName}}</span>
+          <span class="muted">{{.FileSizeHuman}}</span>
+          {{if .Content}}<a class="btn btn-sm" href="/files/download?path={{.Content}}">下载</a>{{end}}
+          {{if .Content}}
+          <form method="post" action="/clipboard/{{.ID}}/verify" class="inline-form">
+            <button type="submit" class="btn btn-sm" title="回读网盘文件并比对上传时的 SHA-256">校验</button>
+          </form>
+          {{end}}
+        </div>
+        {{end}}
+
+        <div class="clip-acts">
+          {{if .IsText}}<button type="button" class="btn btn-sm" data-copy-target="clip-{{.ID}}" data-copy-label="复制">复制</button>{{end}}
+          <form method="post" action="/clipboard/{{.ID}}/delete" data-confirm="删除这条剪贴板记录？此操作不可撤销。">
+            <button type="submit" class="btn btn-sm btn-danger">删除</button>
+          </form>
+        </div>
+      </article>
+      {{end}}
+      {{if not .Entries}}
+      <div class="empty">
+        <div class="empty-ic">📋</div>
+        <p class="empty-tt">还没有剪贴板记录</p>
+        <p class="muted">在左侧粘贴文本或上传文件，同步后可在其他设备取用。</p>
+      </div>
+      {{end}}
+    </section>
+  </div>
+</div>
+{{end}}

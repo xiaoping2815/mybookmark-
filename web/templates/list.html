@@ -1,0 +1,239 @@
+{{define "title"}}{{if .FolderName}}{{.FolderName}} · {{else if .Tag}}#{{.Tag}} · {{end}}我的书签{{end}}
+
+{{/* ── 侧栏文件夹树 + 标签（覆盖 layout.html 中的空实现）── */}}
+{{define "folder_tree"}}
+{{/* 文件夹树：没有文件夹时也要给出“新建文件夹”入口 */}}
+<div class="nav-group">
+  <div class="group">文件夹</div>
+  {{range .Folders}}{{template "folder_node" .}}{{end}}
+  <details class="fnew">
+    <summary class="mi fadd" title="在当前层级新建文件夹"><span class="mi-ic">＋</span><span class="mi-tx">新建文件夹</span></summary>
+    <form class="fnew-form" method="post" action="/folders">
+      <input type="hidden" name="parent_id" value="{{.FolderID}}">
+      <input class="ipt sm" name="name" placeholder="文件夹名称" maxlength="64" required aria-label="文件夹名称">
+      <button class="btn btn-p sm" type="submit">创建</button>
+    </form>
+  </details>
+</div>
+{{if .Tags}}
+<div class="nav-group">
+  <div class="group">标签</div>
+  <div class="tags">
+    {{range .Tags}}<a class="tag{{if .Active}} on{{end}}" href="/?tag={{.Name}}"><span class="tag-tx">{{.Name}}</span>{{if .Count}}<span class="n">{{.Count}}</span>{{end}}</a>{{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "folder_node"}}
+<div class="fnode">
+  <a class="mi folder{{if .Active}} on{{end}}" href="/?folder={{.ID}}" title="{{.Name}}">
+    <span class="mi-ic">📁</span><span class="mi-tx">{{.Name}}</span>{{if .Count}}<span class="n">{{.Count}}</span>{{end}}
+  </a>
+  <details class="fmore">
+    <summary title="文件夹操作" aria-label="文件夹操作">⋯</summary>
+    <div class="fmore-menu">
+      <form method="post" action="/folders/{{.ID}}/rename">
+        <input class="ipt sm" name="name" value="{{.Name}}" maxlength="64" required aria-label="新名称">
+        <button class="btn sm" type="submit">重命名</button>
+      </form>
+      <form method="post" action="/folders/{{.ID}}/delete" data-confirm="删除文件夹「{{.Name}}」？其中的书签会被保留。">
+        <button class="btn btn-danger sm" type="submit">删除</button>
+      </form>
+    </div>
+  </details>
+</div>
+{{if .Children}}<div class="sub">{{range .Children}}{{template "folder_node" .}}{{end}}</div>{{end}}
+{{end}}
+
+{{/* ── 新增/编辑弹窗的文件夹下拉选项（最多三级缩进）── */}}
+{{define "folder_opt"}}{{range .Folders}}<option value="{{.ID}}">{{.Name}}</option>{{range .Children}}{{template "folder_opt_c" .}}{{end}}{{end}}{{end}}
+{{define "folder_opt_c"}}<option value="{{.ID}}">└ {{.Name}}</option>{{range .Children}}{{template "folder_opt_g" .}}{{end}}{{end}}
+{{define "folder_opt_g"}}<option value="{{.ID}}">└ └ {{.Name}}</option>{{range .Children}}{{template "folder_opt_g" .}}{{end}}{{end}}
+
+{{/* ── 书签行（列表视图）── */}}
+{{define "bm_row"}}
+<div class="row">
+  <span class="fav {{.ColorClass}}" aria-hidden="true">{{.Letter}}</span>
+  <div class="bd">
+    <a class="tt" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</a>
+    <div class="uu">{{if .Host}}{{.Host}}{{else}}{{.URL}}{{end}}</div>
+    {{with .Description}}<div class="desc">{{.}}</div>{{end}}
+    <div class="mt">
+      {{range .Tags}}<a class="tag2" href="/?tag={{.}}" data-tag-color>{{.}}</a>{{end}}
+      {{with .FolderPath}}<span class="time">{{.}}</span>{{end}}
+      {{with .CreatedAt}}<span class="time">{{.}}</span>{{end}}
+    </div>
+  </div>
+  <div class="acts">
+    <form method="post" action="/bookmarks/{{.ID}}/favorite">
+      <button type="submit" class="a{{if .Favorite}} star{{end}}" title="{{if .Favorite}}取消收藏{{else}}收藏{{end}}" aria-label="收藏">{{if .Favorite}}★{{else}}☆{{end}}</button>
+    </form>
+    <button type="button" class="a" title="编辑" aria-label="编辑"
+      data-edit-bookmark
+      data-bm-id="{{.ID}}"
+      data-bm-url="{{.URL}}"
+      data-bm-title="{{.Title}}"
+      data-bm-desc="{{.Description}}"
+      data-bm-tags="{{.TagsCSV}}"
+      data-bm-fav="{{if .Favorite}}1{{end}}"
+      data-bm-folderid="{{.FolderID}}">✎</button>
+    <a class="a" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="新标签打开" aria-label="打开">⧉</a>
+    <form method="post" action="/bookmarks/{{.ID}}/delete" data-confirm="删除书签「{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}」？此操作不可撤销。">
+      <button type="submit" class="a a-del" title="删除" aria-label="删除">🗑</button>
+    </form>
+  </div>
+</div>
+{{end}}
+
+{{/* ── 书签卡片（卡片视图）── */}}
+{{define "bm_card"}}
+<article class="bcard">
+  <span class="fav {{.ColorClass}}" aria-hidden="true">{{.Letter}}</span>
+  <div class="bcard-bd">
+    <a class="tt" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</a>
+    <div class="uu">{{if .Host}}{{.Host}}{{else}}{{.URL}}{{end}}</div>
+    {{with .Description}}<div class="desc">{{.}}</div>{{end}}
+    <div class="mt">
+      {{range .Tags}}<a class="tag2" href="/?tag={{.}}" data-tag-color>{{.}}</a>{{end}}
+      {{with .CreatedAt}}<span class="time">{{.}}</span>{{end}}
+    </div>
+  </div>
+  <div class="bcard-acts">
+    <form method="post" action="/bookmarks/{{.ID}}/favorite">
+      <button type="submit" class="a{{if .Favorite}} star{{end}}" title="{{if .Favorite}}取消收藏{{else}}收藏{{end}}">{{if .Favorite}}★{{else}}☆{{end}}</button>
+    </form>
+    <a class="a" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="新标签打开">⧉</a>
+    <form method="post" action="/bookmarks/{{.ID}}/delete" data-confirm="删除书签「{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}」？">
+      <button type="submit" class="a a-del" title="删除">🗑</button>
+    </form>
+  </div>
+</article>
+{{end}}
+
+{{define "content"}}
+<header class="topbar">
+  <div class="crumb">
+    <a href="/">全部书签</a>
+    {{with .FolderName}}<span class="sep">/</span><b>{{.}}</b>{{end}}
+    {{with .Tag}}<span class="sep">/</span><b>#{{.}}</b>{{end}}
+    {{if .FavoriteOnly}}<span class="sep">/</span><b>收藏</b>{{end}}
+    {{with .Query}}<span class="sep">/</span><span class="crumb-q">搜索 “{{.}}”</span>{{end}}
+  </div>
+
+  <form class="search" method="get" action="/" role="search">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+    <input type="search" name="q" value="{{.Query}}" placeholder="搜索标题、描述、URL、标签…" autocomplete="off" data-search-debounce aria-label="搜索书签">
+    {{with .FolderID}}<input type="hidden" name="folder" value="{{.}}">{{end}}
+    {{with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
+    {{if .FavoriteOnly}}<input type="hidden" name="fav" value="1">{{end}}
+    {{with .View}}<input type="hidden" name="view" value="{{.}}">{{end}}
+    <input type="hidden" name="page_size" value="{{.PageSize}}">
+    <kbd>/</kbd>
+  </form>
+
+  <div class="topbar-acts">
+    <form class="inline-form" method="post" action="/import" enctype="multipart/form-data">
+      <label class="btn" title="导入 Netscape HTML 书签">导入<input type="file" name="file" accept=".html,.htm,application/json,text/html" hidden data-import-file></label>
+    </form>
+    <div class="dropdown" data-dropdown>
+      <button type="button" class="btn" data-dropdown-toggle aria-haspopup="true">导出 ▾</button>
+      <div class="dropdown-menu" role="menu">
+        <a href="/export?format=html" role="menuitem">导出 Netscape HTML</a>
+        <a href="/export?format=json" role="menuitem">导出 JSON（完整备份）</a>
+      </div>
+    </div>
+    <button type="button" class="btn btn-p" data-open-dialog="bookmark-dialog">＋ 添加书签</button>
+  </div>
+</header>
+
+<div class="content">
+  <div class="bar">
+    <span class="cnt">共 {{.Total}} 个书签{{if .Query}}（搜索 “{{.Query}}”）{{end}}</span>
+    <span class="sp"></span>
+    <div class="radio" role="group" aria-label="视图切换">
+      <a class="{{if ne .View "card"}}on{{end}}" href="/?q={{.Query}}&amp;folder={{.FolderID}}&amp;tag={{.Tag}}&amp;fav={{if .FavoriteOnly}}1{{end}}&amp;view=list&amp;page_size={{.PageSize}}">列表</a>
+      <a class="{{if eq .View "card"}}on{{end}}" href="/?q={{.Query}}&amp;folder={{.FolderID}}&amp;tag={{.Tag}}&amp;fav={{if .FavoriteOnly}}1{{end}}&amp;view=card&amp;page_size={{.PageSize}}">卡片</a>
+    </div>
+  </div>
+
+  {{if .Bookmarks}}
+    {{if eq .View "card"}}
+    <div class="bgrid">
+      {{range .Bookmarks}}{{template "bm_card" .}}{{end}}
+    </div>
+    {{else}}
+    <div class="card list">
+      {{range .Bookmarks}}{{template "bm_row" .}}{{end}}
+    </div>
+    {{end}}
+  {{else}}
+    <div class="empty">
+      <div class="empty-ic">🔖</div>
+      <p class="empty-tt">{{if .Query}}没有匹配 “{{.Query}}” 的书签{{else}}这里还没有书签{{end}}</p>
+      <p class="muted">{{if .Query}}换个关键词，或清空筛选条件。{{else}}添加第一个书签，或从浏览器导入已有的收藏。{{end}}</p>
+      <div class="empty-acts">
+        <button type="button" class="btn btn-p" data-open-dialog="bookmark-dialog">＋ 添加书签</button>
+        <a class="btn" href="/">清空筛选</a>
+      </div>
+    </div>
+  {{end}}
+
+  <div class="pager">
+    <span class="pg-info">共 {{.Total}} 条 · 每页
+      <select class="pg-size" data-page-size aria-label="每页条数">
+        <option value="50"{{if eq .PageSize 50}} selected{{end}}>50</option>
+        <option value="100"{{if eq .PageSize 100}} selected{{end}}>100</option>
+        <option value="200"{{if eq .PageSize 200}} selected{{end}}>200</option>
+      </select>
+      条{{if gt .TotalPages 1}} · 第 {{.Page}} / {{.TotalPages}} 页{{end}}</span>
+    <span class="sp"></span>
+    {{if gt .TotalPages 1}}
+    {{if .HasPrev}}<a class="pg" href="/?q={{.Query}}&amp;folder={{.FolderID}}&amp;tag={{.Tag}}&amp;fav={{if .FavoriteOnly}}1{{end}}&amp;view={{.View}}&amp;page_size={{.PageSize}}&amp;page={{.PrevPage}}" rel="prev" aria-label="上一页">‹</a>{{else}}<span class="pg dis" aria-hidden="true">‹</span>{{end}}
+    {{range .Pages}}<a class="pg{{if eq . $.Page}} on{{end}}" href="/?q={{$.Query}}&amp;folder={{$.FolderID}}&amp;tag={{$.Tag}}&amp;fav={{if $.FavoriteOnly}}1{{end}}&amp;view={{$.View}}&amp;page_size={{$.PageSize}}&amp;page={{.}}">{{.}}</a>{{end}}
+    {{if .HasNext}}<a class="pg" href="/?q={{.Query}}&amp;folder={{.FolderID}}&amp;tag={{.Tag}}&amp;fav={{if .FavoriteOnly}}1{{end}}&amp;view={{.View}}&amp;page_size={{.PageSize}}&amp;page={{.NextPage}}" rel="next" aria-label="下一页">›</a>{{else}}<span class="pg dis" aria-hidden="true">›</span>{{end}}
+    {{end}}
+  </div>
+
+  <button type="button" class="plus" data-open-dialog="bookmark-dialog">＋ 粘贴链接快速收藏</button>
+</div>
+
+{{/* ── 新增/编辑弹窗 ── */}}
+<dialog id="bookmark-dialog" class="modal" aria-labelledby="bookmark-dialog-title">
+  <form class="dlg" method="post" action="/bookmarks" id="bookmark-form">
+    <h3 id="bookmark-dialog-title">添加书签</h3>
+    <input type="hidden" name="id" id="bm-id" value="">
+
+    <div class="fld">
+      <label class="lb" for="bm-url">URL</label>
+      <input class="ipt" id="bm-url" name="url" type="text" required placeholder="https://example.com/" inputmode="url" autocomplete="off">
+    </div>
+    <div class="fld">
+      <label class="lb" for="bm-title">标题 <i>留空自动抓取网页标题</i></label>
+      <input class="ipt" id="bm-title" name="title" type="text" placeholder="可留空" autocomplete="off">
+    </div>
+    <div class="fld">
+      <label class="lb" for="bm-desc">描述</label>
+      <textarea class="ipt" id="bm-desc" name="description" rows="3" placeholder="可选"></textarea>
+    </div>
+    <div class="cols">
+      <div class="fld">
+        <label class="lb" for="bm-folder">文件夹</label>
+        <select class="ipt" id="bm-folder" name="folder_id">
+          <option value="">（根目录）</option>
+          {{template "folder_opt" .}}
+        </select>
+      </div>
+      <div class="fld">
+        <label class="lb" for="bm-tags">标签 <i>逗号分隔</i></label>
+        <input class="ipt" id="bm-tags" name="tags" type="text" placeholder="golang, 文档" autocomplete="off">
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" name="favorite" value="1" id="bm-fav"> 收藏</label>
+    <div class="foot">
+      <button type="button" class="btn" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn-p">保存</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

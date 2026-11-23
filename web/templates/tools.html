@@ -1,0 +1,54 @@
+{{define "title"}}自定义工具 · 我的书签{{end}}
+
+{{define "content"}}
+<header class="topbar">
+  <div class="crumb"><b>自定义工具</b></div>
+  <div class="topbar-acts">
+    <span class="quota">共 {{len .Tools}} / 20 个 · 点击卡片在新标签页打开</span>
+  </div>
+</header>
+
+<div class="content">
+  <div class="tools-grid">
+    {{range .Tools}}
+    <article class="tool-card">
+      <a class="tool-link" href="{{.URL}}" target="_blank" rel="noopener noreferrer">
+        <span class="tool-ic" aria-hidden="true">{{if .Icon}}{{.Icon}}{{else}}🔗{{end}}</span>
+        <span class="tool-name">{{.Name}}</span>
+        <span class="tool-url" title="{{.URL}}">{{.URL}}</span>
+      </a>
+      <form method="post" action="/tools/{{.ID}}/delete" data-confirm="删除工具「{{.Name}}」？">
+        <button type="submit" class="btn btn-sm btn-danger">删除</button>
+      </form>
+    </article>
+    {{end}}
+
+    <article class="tool-card tool-add">
+      <form method="post" action="/tools" class="tool-form">
+        <h3 class="tool-form-tt">添加工具</h3>
+        <div class="fld">
+          <label class="lb" for="tool-name">名称</label>
+          <input class="ipt" id="tool-name" name="name" type="text" required maxlength="40" placeholder="例如 内部 Wiki" autocomplete="off">
+        </div>
+        <div class="fld">
+          <label class="lb" for="tool-url">URL</label>
+          <input class="ipt" id="tool-url" name="url" type="text" required placeholder="https://example.com/" inputmode="url" autocomplete="off">
+        </div>
+        <div class="fld">
+          <label class="lb" for="tool-icon">图标 <i>可选，一个 emoji</i></label>
+          <input class="ipt" id="tool-icon" name="icon" type="text" maxlength="8" placeholder="🔗" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-p">添加工具</button>
+      </form>
+    </article>
+  </div>
+
+  {{if not .Tools}}
+  <div class="empty">
+    <div class="empty-ic">🧰</div>
+    <p class="empty-tt">还没有自定义工具</p>
+    <p class="muted">用右侧表单添加常用入口，例如内部 Wiki、监控面板。</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

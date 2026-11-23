@@ -1,0 +1,64 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{block "title" .}}我的书签{{end}}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body class="app">
+
+{{/* ── 侧边栏（antd Menu 浅色）：书签 / 收藏 / 浏览历史 + 工具 + 文件夹树 + 标签 + 用户 ── */}}
+<nav class="sider" aria-label="主导航">
+  <a class="brand" href="/">
+    <span class="mark">书</span>
+    <span class="brand-tx"><b>我的书签</b><small>数据同步在百度网盘</small></span>
+  </a>
+
+  <div class="nav-group">
+    <a class="mi" href="/" data-nav="bookmarks"><span class="mi-ic">🏷</span><span class="mi-tx">全部书签</span></a>
+    <a class="mi" href="/?fav=1" data-nav="favorite"><span class="mi-ic">⭐</span><span class="mi-tx">收藏</span></a>
+    <span class="mi is-disabled" aria-disabled="true" title="浏览历史（规划中，M6 上线）"><span class="mi-ic">🕘</span><span class="mi-tx">浏览历史</span></span>
+  </div>
+
+  <div class="nav-group">
+    <div class="group">工具</div>
+    <a class="mi" href="/files" data-nav="files"><span class="mi-ic">☁️</span><span class="mi-tx">网盘</span><span class="n">默认</span></a>
+    <a class="mi" href="/clipboard" data-nav="clipboard"><span class="mi-ic">📋</span><span class="mi-tx">我的剪贴板</span></a>
+    <a class="mi" href="/tools" data-nav="tools"><span class="mi-ic">✚</span><span class="mi-tx">自定义工具</span></a>
+  </div>
+
+  {{/* 文件夹树 + 标签：由 list.html 覆盖定义，其余页面留空 */}}
+  {{template "folder_tree" .}}
+
+  {{with .User}}
+  <a class="me" href="/settings" title="账号与设置">
+    <span class="av">{{if .AvatarText}}{{.AvatarText}}{{else}}度{{end}}</span>
+    <span class="me-tx">
+      <span class="nm">{{.DisplayName}}</span>
+      <span class="st">{{if .SyncError}}<span class="st-err">⚠ {{.SyncError}}</span>{{else}}已同步 · {{.SyncAgo}}{{end}}</span>
+      <span class="st">网盘 {{.QuotaUsed}} / {{.QuotaTotal}}</span>
+    </span>
+  </a>
+  {{end}}
+
+  <div class="sider-foot">
+    <a href="/privacy">隐私政策</a>
+    <a href="/terms">服务条款</a>
+  </div>
+</nav>
+
+{{/* 页面正文：header（面包屑/搜索/操作区）+ 内容区，由各页面 content 模板输出 */}}
+<main class="main">
+  {{with .Flash}}<div class="flash" role="status">{{.}}</div>{{end}}
+  {{template "content" .}}
+</main>
+
+</body>
+</html>
+{{end}}
+
+{{/* 默认空实现，list.html 会覆盖为文件夹树 + 标签 */}}
+{{define "folder_tree"}}{{end}}

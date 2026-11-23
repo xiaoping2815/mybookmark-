@@ -1,0 +1,32 @@
+# 用法：docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  bookmarkd:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: bookmarkd:latest
+    container_name: bookmarkd
+    restart: unless-stopped
+    # 只发布到本机回环，公网入口交给宿主机 OpenResty
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data                                            # SQLite/会话/上传临时分片（需 chown 65532）
+      - ../configs/config.yaml:/etc/bookmark/config.yaml:ro      # 含百度凭据，勿入库
+    environment:
+      - TZ=Asia/Shanghai
+      - LISTEN_ADDR=0.0.0.0:8080     # 容器内监听回环会导致端口映射连不进来
+      - DATA_DIR=/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bookmarkd", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

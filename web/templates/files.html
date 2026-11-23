@@ -1,0 +1,134 @@
+{{define "title"}}网盘 · 我的书签{{end}}
+
+{{define "content"}}
+<header class="topbar">
+  <div class="crumb">
+    <a href="/files">全部文件</a>
+    {{range .Breadcrumb}}<span class="sep">/</span><a href="/files?dir={{.Path}}">{{.Name}}</a>{{end}}
+  </div>
+  <div class="topbar-acts">
+    <span class="quota">今日已传 {{.UsedToday}} / {{.DailyQuota}} 个文件</span>
+    <button type="button" class="btn btn-p" data-pick-file data-target="upload-input">＋ 上传文件</button>
+    <input type="file" id="upload-input" multiple hidden>
+  </div>
+</header>
+
+<div class="content">
+  <div class="dropzone" id="dropzone" data-dir="{{.Dir}}" data-max-size="{{.MaxBytesHuman}}" tabindex="0" role="button" aria-label="拖拽或选择文件上传">
+    <div class="dz-ic" aria-hidden="true">☁️</div>
+    <p class="dz-tt"><b>拖拽文件到这里上传</b></p>
+    <p class="muted">分片 4MB，断点续传；单文件上限 {{.MaxBytesHuman}}，大文件请保持页面打开。</p>
+    <span class="btn">选择文件</span>
+  </div>
+
+  <div class="upload-queue" id="upload-queue" hidden></div>
+
+  {{if .Uploads}}
+  <section class="card panel">
+    <div class="panel-hd">
+      <h3>未完成的上传</h3>
+      <span class="muted">续传前请选择同一个本地文件（按大小与路径核对）</span>
+    </div>
+    <div class="resume-list" id="resume-list">
+      {{range .Uploads}}
+      <div class="resume-item" data-upload-id="{{.ID}}" data-upload-path="{{.Path}}">
+        <div class="ri-main">
+          <div class="ri-name" title="{{.Path}}">{{.Path}}</div>
+          <div class="muted ri-meta">{{.SizeHuman}} · {{if gt .TotalBlocks 0}}已完成 {{.DoneCount}} / {{.TotalBlocks}} 分片{{else}}已完成 {{.DoneCount}} 个分片{{end}}</div>
+        </div>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}">
+          <span class="progress-bar" style="width:{{.Percent}}%"></span>
+        </div>
+        <span class="ri-pct">{{if gt .TotalBlocks 0}}{{.Percent}}%{{else}}—{{end}}</span>
+        <button type="button" class="btn btn-sm" data-resume-pick data-target="resume-input-{{.ID}}">继续上传</button>
+        <input type="file" id="resume-input-{{.ID}}" data-resume-input hidden>
+      </div>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
+  <section class="card panel">
+    <div class="panel-hd">
+      <h3>{{if .Dir}}{{.Dir}}{{else}}全部文件{{end}}</h3>
+      <form method="post" action="/files/mkdir" class="inline-form">
+        <input type="hidden" name="dir" value="{{.Dir}}">
+        <input class="inp inp-sm" type="text" name="name" placeholder="新建文件夹名" required>
+        <button type="submit" class="btn btn-sm">新建文件夹</button>
+      </form>
+    </div>
+    <div class="file-toolbar" data-files-toolbar data-dir="{{.Dir}}" data-root="{{.Root}}">
+      <label class="chk"><input type="checkbox" data-select-all> <span>全选</span></label>
+      <span class="muted" data-selected-count>已选 0 项</span>
+      <button type="button" class="btn btn-sm" data-batch="copy">复制</button>
+      <button type="button" class="btn btn-sm" data-batch="cut">剪切</button>
+      <button type="button" class="btn btn-sm" data-batch="move">移动到…</button>
+      <button type="button" class="btn btn-sm btn-danger" data-batch="delete">删除</button>
+      <span class="tb-sep"></span>
+      <span class="muted">选中后可批量复制/剪切，再进入目标目录点「粘贴」</span>
+    </div>
+
+    <div class="paste-bar" data-paste-bar hidden>
+      已复制 <b data-paste-count>0</b> 项，粘贴到当前目录
+      <button type="button" class="btn btn-sm btn-p" data-paste>粘贴</button>
+      <button type="button" class="btn btn-sm" data-paste-cancel>取消</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th class="w-chk"><span class="sr-only">选择</span></th><th>名称</th><th class="w-size">大小</th><th class="w-time">修改时间</th><th class="w-act">操作</th></tr>
+        </thead>
+        <tbody>
+          {{range .Files}}
+          <tr data-file-name="{{.Name}}">
+            <td class="w-chk"><input type="checkbox" data-file-select value="{{.Path}}" aria-label="选择 {{.Name}}"></td>
+            <td class="f-name">
+              {{if .IsDir}}
+                <span class="f-ic" aria-hidden="true">📁</span><a href="/files?dir={{.Path}}">{{.Name}}</a>
+              {{else}}
+                <span class="f-ic" aria-hidden="true">📄</span><span>{{.Name}}</span>
+              {{end}}
+            </td>
+            <td class="w-size">{{if .IsDir}}—{{else}}{{.SizeHuman}}{{end}}</td>
+            <td class="w-time">{{.Modified}}</td>
+            <td class="w-act">
+              {{if not .IsDir}}<a class="btn btn-sm" href="/files/download?path={{.Path}}">下载</a>{{end}}
+              <details class="row-more">
+                <summary class="btn btn-sm">管理</summary>
+                <div class="row-more-body">
+                  <form method="post" action="/files/rename" class="inline-form">
+                    <input type="hidden" name="path" value="{{.Path}}">
+                    <input type="hidden" name="back" value="{{$.Dir}}">
+                    <input class="inp inp-sm" type="text" name="name" value="{{.Name}}" required>
+                    <button type="submit" class="btn btn-sm">重命名</button>
+                  </form>
+                  <form method="post" action="/files/move" class="inline-form">
+                    <input type="hidden" name="path" value="{{.Path}}">
+                    <input type="hidden" name="back" value="{{$.Dir}}">
+                    <input class="inp inp-sm" type="text" name="dest" placeholder="目标目录完整路径" required>
+                    <button type="submit" class="btn btn-sm">移动</button>
+                  </form>
+                  <form method="post" action="/files/delete" data-confirm="删除该文件/文件夹？网盘内不可恢复。">
+                    <input type="hidden" name="path" value="{{.Path}}">
+                    <input type="hidden" name="back" value="{{$.Dir}}">
+                    <button type="submit" class="btn btn-sm btn-danger">删除</button>
+                  </form>
+                </div>
+              </details>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if not .Files}}
+    <div class="empty">
+      <div class="empty-ic">📂</div>
+      <p class="empty-tt">这个目录还是空的</p>
+      <p class="muted">把文件拖到上方区域即可上传。</p>
+    </div>
+    {{end}}
+  </section>
+</div>
+{{end}}

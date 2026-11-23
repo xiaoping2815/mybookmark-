@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="corporate">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的书签 · 界面原型（Tailwind + DaisyUI）</title>
+<link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css" rel="stylesheet" type="text/css" />
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-base-200 h-screen flex flex-col overflow-hidden">
+
+<!-- ── 顶栏 ─────────────────────────── -->
+<div class="navbar bg-base-100 border-b border-base-300 shadow-sm px-4 gap-3">
+  <div class="flex items-center gap-2">
+    <span class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-500 text-white grid place-items-center font-bold shadow-md shadow-blue-200">书</span>
+    <span class="font-bold text-base tracking-tight">我的书签</span>
+  </div>
+
+  <label class="input input-bordered flex items-center gap-2 w-[420px] max-w-[38vw] rounded-full bg-base-200 focus-within:ring-2 ring-primary/40">
+    <svg class="opacity-50" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+    <input class="grow bg-transparent" placeholder="搜索标题 / 描述 / URL / 标签…">
+    <kbd class="kbd kbd-sm">/</kbd>
+  </label>
+
+  <div class="ml-auto flex items-center gap-3">
+    <span class="badge badge-success badge-outline gap-1.5 py-3">
+      <span class="w-2 h-2 rounded-full bg-success animate-pulse"></span>已同步 · 2 分钟前
+    </span>
+    <div class="dropdown dropdown-end">
+      <div tabindex="0" role="button" class="avatar placeholder cursor-pointer">
+        <div class="w-8 rounded-full bg-primary text-neutral-content"><span class="text-xs">度</span></div>
+      </div>
+      <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-44 p-2 text-sm">
+        <li class="menu-title text-xs">百度用户 ***275</li>
+        <li><a>网盘空间：32.1 GB 可用</a></li>
+        <li><a>退出登录</a></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ── 主体 ─────────────────────────── -->
+<div class="flex-1 flex min-h-0">
+
+  <!-- 侧栏 -->
+  <aside class="w-64 bg-base-100 border-r border-base-300 p-3 overflow-y-auto shrink-0">
+    <ul class="menu menu-sm w-full gap-1 p-0">
+      <li><a class="active font-semibold shadow-sm"><span>🏷</span> 全部书签 <span class="badge badge-primary badge-sm ml-auto">128</span></a></li>
+      <li><a><span>⭐</span> 收藏 <span class="badge badge-ghost badge-sm ml-auto">9</span></a></li>
+
+      <li class="menu-title mt-3 text-xs opacity-70">工具</li>
+      <li><a><span>☁️</span> 网盘 <span class="badge badge-ghost badge-xs ml-auto">默认</span></a></li>
+      <li><a><span>📋</span> 我的剪贴板 <span class="badge badge-secondary badge-sm ml-auto">3</span></a></li>
+      <li><a class="text-base-content/50 hover:text-primary"><span>✚</span> 添加自定义工具</a></li>
+
+      <li class="menu-title mt-3 text-xs opacity-70">文件夹</li>
+      <li><a><span>📁</span> 开发 <span class="badge badge-ghost badge-sm ml-auto">41</span></a>
+        <ul>
+          <li><a class="font-semibold text-primary">Golang <span class="badge badge-primary badge-outline badge-sm ml-auto">17</span></a></li>
+          <li><a><span>📁</span> 前端 <span class="badge badge-ghost badge-sm ml-auto">12</span></a></li>
+          <li><a><span>📁</span> 数据库 <span class="badge badge-ghost badge-sm ml-auto">9</span></a></li>
+        </ul>
+      </li>
+      <li><a><span>📁</span> 设计 <span class="badge badge-ghost badge-sm ml-auto">23</span></a></li>
+      <li><a><span>📁</span> 阅读 <span class="badge badge-ghost badge-sm ml-auto">35</span></a></li>
+      <li><a><span>📁</span> 工具 <span class="badge badge-ghost badge-sm ml-auto">20</span></a></li>
+
+      <li class="menu-title mt-3 text-xs opacity-70">标签</li>
+      <div class="flex flex-wrap gap-1.5 px-2">
+        <span class="badge badge-outline badge-sm">golang</span>
+        <span class="badge badge-outline badge-sm">self-hosted</span>
+        <span class="badge badge-outline badge-sm">教程</span>
+        <span class="badge badge-outline badge-sm">设计灵感</span>
+      </div>
+
+      <li class="menu-title mt-3 text-xs opacity-70">网盘</li>
+      <li><a><span>🗂</span> 文件（≤1GB）</a></li>
+      <li><a><span>🕘</span> 浏览历史</a></li>
+    </ul>
+  </aside>
+
+  <!-- 内容区 -->
+  <main class="flex-1 overflow-y-auto p-6">
+    <div class="breadcrumbs text-sm mb-1"><ul>
+      <li><a>全部书签</a></li><li><a>开发</a></li><li class="font-semibold">Golang</li>
+    </ul></div>
+
+    <div class="flex items-center gap-2 mb-4">
+      <div class="text-xs opacity-60">17 个书签 · 按添加时间排序</div>
+      <div class="flex-1"></div>
+      <button class="btn btn-ghost btn-sm">导入</button>
+      <button class="btn btn-ghost btn-sm">导出</button>
+      <button class="btn btn-primary btn-sm shadow-md shadow-blue-200" onclick="m.showModal()">＋ 添加书签</button>
+    </div>
+
+    <div class="card bg-base-100 shadow-sm border border-base-300 divide-y divide-base-200 overflow-hidden">
+      <div class="flex items-center gap-3 p-3.5 hover:bg-base-200/60 transition-colors group">
+        <span class="w-9 h-9 rounded-lg text-white grid place-items-center font-bold shadow-sm" style="background:#00add8">G</span>
+        <div class="min-w-0">
+          <a class="block font-semibold text-sm hover:text-primary truncate max-w-[520px]" href="#">The Go Programming Language — 官方文档</a>
+          <div class="text-xs opacity-50 truncate max-w-[520px]">go.dev/doc/</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
+          <span class="badge badge-primary badge-outline badge-sm">golang</span>
+          <span class="badge badge-outline badge-sm">文档</span>
+          <span class="text-xs opacity-40 w-12 text-right">11-20</span>
+          <button class="btn btn-ghost btn-xs btn-circle text-warning">★</button>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 transition-opacity">⋮</div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-36 p-1.5 text-sm">
+              <li><a>✎ 编辑</a></li><li><a>📁 移动</a></li><li class="text-error"><a>🗑 删除</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 p-3.5 hover:bg-base-200/60 transition-colors group">
+        <span class="w-9 h-9 rounded-lg text-white grid place-items-center font-bold shadow-sm" style="background:#2f6fed">S</span>
+        <div class="min-w-0">
+          <a class="block font-semibold text-sm hover:text-primary truncate max-w-[520px]" href="#">SQLite FTS5 全文搜索入门</a>
+          <div class="text-xs opacity-50 truncate max-w-[520px]">sqlite.org/fts5.html</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
+          <span class="badge badge-outline badge-sm">数据库</span><span class="badge badge-outline badge-sm">教程</span>
+          <span class="text-xs opacity-40 w-12 text-right">11-18</span>
+          <button class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100">☆</button>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 transition-opacity">⋮</div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-36 p-1.5 text-sm">
+              <li><a>✎ 编辑</a></li><li><a>📁 移动</a></li><li class="text-error"><a>🗑 删除</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 p-3.5 hover:bg-base-200/60 transition-colors group">
+        <span class="w-9 h-9 rounded-lg text-white grid place-items-center font-bold shadow-sm" style="background:#2fa36b">C</span>
+        <div class="min-w-0">
+          <a class="block font-semibold text-sm hover:text-primary truncate max-w-[520px]" href="#">chi — 轻量 Go HTTP 路由</a>
+          <div class="text-xs opacity-50 truncate max-w-[520px]">github.com/go-chi/chi</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
+          <span class="badge badge-outline badge-sm">golang</span>
+          <span class="text-xs opacity-40 w-12 text-right">11-15</span>
+          <button class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100">☆</button>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 transition-opacity">⋮</div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-36 p-1.5 text-sm">
+              <li><a>✎ 编辑</a></li><li><a>📁 移动</a></li><li class="text-error"><a>🗑 删除</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 p-3.5 hover:bg-base-200/60 transition-colors group">
+        <span class="w-9 h-9 rounded-lg text-white grid place-items-center font-bold shadow-sm" style="background:#7b3ff2">N</span>
+        <div class="min-w-0">
+          <a class="block font-semibold text-sm hover:text-primary truncate max-w-[520px]" href="#">Netscape Bookmark File Format 说明</a>
+          <div class="text-xs opacity-50 truncate max-w-[520px]">msdn.microsoft.com/…/bookmark-html-format</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
+          <span class="badge badge-outline badge-sm">教程</span>
+          <span class="text-xs opacity-40 w-12 text-right">11-12</span>
+          <button class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100">☆</button>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 transition-opacity">⋮</div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-36 p-1.5 text-sm">
+              <li><a>✎ 编辑</a></li><li><a>📁 移动</a></li><li class="text-error"><a>🗑 删除</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 p-3.5 hover:bg-base-200/60 transition-colors group">
+        <span class="w-9 h-9 rounded-lg text-white grid place-items-center font-bold shadow-sm" style="background:#d9534f">B</span>
+        <div class="min-w-0">
+          <a class="block font-semibold text-sm hover:text-primary truncate max-w-[520px]" href="#">百度网盘开放平台 · 开发者文档</a>
+          <div class="text-xs opacity-50 truncate max-w-[520px]">pan.baidu.com/union/doc/</div>
+        </div>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
+          <span class="badge badge-outline badge-sm">api</span><span class="badge badge-outline badge-sm">self-hosted</span>
+          <span class="text-xs opacity-40 w-12 text-right">11-10</span>
+          <button class="btn btn-ghost btn-xs btn-circle text-warning">★</button>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 transition-opacity">⋮</div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow-lg border border-base-300 w-36 p-1.5 text-sm">
+              <li><a>✎ 编辑</a></li><li><a>📁 移动</a></li><li class="text-error"><a>🗑 删除</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="text-center text-xs opacity-40 mt-4">静态原型 · 视觉规范：Tailwind + DaisyUI（corporate 主题）· 生产环境本地化打包，不依赖 CDN</div>
+  </main>
+</div>
+
+<!-- ── 添加书签弹窗 ───────────────────── -->
+<dialog id="m" class="modal">
+  <div class="modal-box max-w-md">
+    <h3 class="font-bold text-base mb-3">添加书签</h3>
+    <div class="alert alert-warning py-2.5 text-sm mb-3">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+      <span>已存在相似书签：<b>go.dev/doc</b></span>
+      <a class="link">跳转到已有</a><span class="opacity-60">/ 仍要添加</span>
+    </div>
+    <div class="form-control mb-3">
+      <label class="label py-1"><span class="label-text">URL</span></label>
+      <input class="input input-bordered input-sm w-full" value="https://go.dev/doc/">
+    </div>
+    <div class="form-control mb-3">
+      <label class="label py-1"><span class="label-text">标题</span><span class="label-text-alt opacity-50">留空自动抓取网页标题</span></label>
+      <input class="input input-bordered input-sm w-full" placeholder="自动获取中…">
+    </div>
+    <div class="grid grid-cols-2 gap-3 mb-1">
+      <div class="form-control">
+        <label class="label py-1"><span class="label-text">文件夹</span></label>
+        <select class="select select-bordered select-sm w-full"><option>开发 / Golang</option><option>开发 / 前端</option><option>阅读</option></select>
+      </div>
+      <div class="form-control">
+        <label class="label py-1"><span class="label-text">标签</span></label>
+        <input class="input input-bordered input-sm w-full" value="golang, 文档">
+      </div>
+    </div>
+    <div class="modal-action">
+      <button class="btn btn-ghost btn-sm" onclick="m.close()">取消</button>
+      <button class="btn btn-primary btn-sm">保存 <span class="opacity-70">· 5 秒后同步网盘</span></button>
+    </div>
+  </div>
+</dialog>
+
+</body>
+</html>
