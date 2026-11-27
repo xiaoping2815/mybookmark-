@@ -183,11 +183,13 @@ async function apiHealth(settings) {
   return apiRequest('/api/v1/health', { settings: settings, timeoutMs: 8000 });
 }
 
-async function apiCreateBookmark(url, title, settings) {
+async function apiCreateBookmark(url, title, settings, description) {
+  const body = { url: url, title: title || url };
+  if (description) { body.description = description; }
   return apiRequest('/api/v1/bookmarks', {
     settings: settings,
     method: 'POST',
-    body: { url: url, title: title || url },
+    body: body,
     timeoutMs: 15000,
   });
 }

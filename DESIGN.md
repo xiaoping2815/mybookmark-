@@ -549,3 +549,153 @@ bookmark/
 `start.sh` 增加「已有进程则不重复启动」的兜底（避免双守护互相抢端口）。已实测
 `kill -9` 子进程 3 秒内自动拉起、`stop.sh`→`start.sh` 循环后仅一对守护/工作进程、health=200。
 
+
+### 18.7 性能优化（2026-11-24 夜间窗口，均已部署验证）
+
+本节记录 2026-11-24 00:00–06:00 夜间窗口的 5 项性能优化（全部实现或确认，含一次前置实验）。
+
+#### A. 对账跳过下载（syncer）
+
+- 现状：Reconcile 每小时对每用户完整下载 bookmarks.json（tools.json/clipboard.json 本就只在本地为空时才拉）。
+- 改动：`pullLocked` 先用一次 `ListDir(根目录)` 拿远端 bookmarks.json 的 size+server_mtime，
+  与 `sync_state` 新增列 `remote_size`/`remote_mtime` 比对：一致且本地已同步过 → 跳过下载只做
+  `restoreExtras`；本地 dirty 时等价返回 `ErrPendingPush`（远端未变化 ⇒ 远端 revision 与本地一致）。
+- 记录时机：推送成功（bookmarks.json 重写后重新 ListDir）与拉取成功（应用/确认无需应用）后各记录一次。
+- 附带：推送前的远端版本核对（原实现整份下载 bookmarks.json 只为读 revision）改为
+  `remoteRevisionForPush`：ListDir 元信息与记录一致时直接认定无冲突，否则退回完整读取。
+- 迁移：`internal/store/db.go` migrate 列表加两列（PRAGMA table_info 先例），`schema.sql` 同步加列。
+- 回归：假网盘补 `method=list` 支持；新增 3 个用例（推送记录元信息、未变化跳过下载、脏本地不下载直接推）。
+
+#### B. 下载直连（/files/download 302）
+
+- **前置实验**：一次性探针 `cmd/rprobe`（用服务器 /data/bookmark/data/bookmark.db 解密 token，
+  服务器 192.0.2.1 上跑，跑完已删除），流程与结论：
+  1. `method=download`（UA=pan.baidu.com）→ 302，Location 即签名 dlink（有效期 8h）；
+  2. **浏览器 UA（Mozilla/5.0 ... Chrome/124）直接 GET dlink → 200**，内容正确（revision 正确的 JSON）；
+  3. 对照组 UA=pan.baidu.com → 同样 200。
+  结论 `DIRECT-OK`：dlink 不校验浏览器 UA，302 直连可行。（探针曾因对 path 双重 URL 编码拿到
+  31066，与服务端 Download 保持「原始 path 单次编码」后解决。）
+- 实现：`pan.GetDownloadURL`——不跟随重定向请求 download 接口：302 返回 Location；200 JSON 信封
+  返回 dlink；200 直出内容（小文件）返回 `ErrDirectNotSupported`。web 层 `handleFileDownload`
+  拿到 dlink 就 `http.Redirect 302`；拿不到则回退原有流式转发（行为不变）。
+- 已知权衡：302 直连后 Content-Disposition（RFC 5987 中文文件名）由网盘 CDN 决定，浏览器可能拿不到
+  指定文件名；流式回退路径仍保留该响应头（回归用例改走 forceStream 假网盘形态）。
+
+#### C. 清理任务（确认已存在，未改动）
+
+三类清理已在 `cmd/bookmarkd` 的 `janitor`（每小时，与既有对账循环同款 ticker）中全部存在：
+history_events 按 `HistoryCfg.RetentionMonths`（默认 24 个月）`PruneHistory`；uploads 记录
+`CleanupUploads`（>24h）+ 本地分片临时目录 >24h `RemoveAll`；过期会话 `PurgeExpiredSessions`。
+
+#### D. 静态缓存头与版本参数
+
+- `/static/` 的 Cache-Control 从 `public, max-age=3600` 提到 `public, max-age=86400`。
+- 防「改了样式不生效」：`web.New` 解析模板前对 embed 的 app.css+app.js 内容算 sha1 短哈希
+  （`staticVersion`），经 FuncMap 注入 `{{staticV}}`；layout.html 引用改为
+  `/static/app.css?v={{staticV}}`、`/static/app.js?v={{staticV}}`。未给 PageData 加字段。
+
+#### E. 响应 gzip
+
+- `withCommon` 内加 gzip 协商：仅当请求 Accept-Encoding 含 gzip 且响应 Content-Type 为
+  text/html 或 application/json（status < 300）才压缩；/files/download 二进制流、/static/ css/js、
+  302 重定向、text/plain 错误页一律不压缩。压缩时删 Content-Length、置 Content-Encoding，并统一
+  `Vary: Accept-Encoding`。实现为惰性包装 ResponseWriter（首次 WriteHeader 决策），透传 Flusher。
+
+#### F. 验证（2026-11-24 02:40–02:50 部署后实测，Asia/Shanghai）
+
+见本轮部署记录；健康检查、外网 200/302、gzip 响应头、静态缓存头、日志无 ERROR 均通过，
+/files/download 实测 302 直连生效。
+
+### 18.8 保存后自动补全标题/描述 + 标签全文搜索（2026-11-24）
+
+#### A. 保存后自动补全（web + 扩展）
+
+问题：添加书签弹窗承诺「留空自动抓取网页标题」，但从未实现，服务端只把 title 兜底成 URL。
+
+- **Web**：新建书签且标题留空时，保存重定向带 `autofill=<id>`；页面 JS 触发两级抓取——
+  1) **浏览器本地 fetch** 目标页（模拟用户访问，零服务器流量；多数站点被 CORS 拦截，失败静默）；
+  2) 失败则 `POST /api/v1/metadata` **服务端兜底**（6s 总超时、4 次重定向、1MB 上限、浏览器 UA，
+     golang.org/x/net/html + charset 自动转码；og:title > <title>，og:description > meta description）。
+  拿到后 `PATCH /api/v1/bookmarks/{id}`（仅更新传入且非空的字段，绝不覆盖用户已填内容），刷新展示。
+- **扩展**：popup 收藏当前页时用 `chrome.scripting.executeScript` 直接读**已打开标签页**的
+  og:description/meta description（`manifest` 新增 `scripting` 权限；activeTab 下无需额外授权），
+  随 `apiCreateBookmark`（新增可选第 4 参）一并发送——真正的浏览器本地抓取，零网络。
+- 约束记录：metadata 接口允许用户让服务器抓任意 URL（个人服务、已登录用户），以超时+重定向数+体积
+  上限控制；未拦私网地址（用户可能有内网书签）。
+- 回归：TestSaveRedirectAutofill / TestMetadataEndpoint / TestPatchBookmarkMeta。
+
+#### B. 标签全文搜索
+
+- 现状：FTS5 trigram 索引 `tags` 列自 v1 起已存在，≥3 字标签搜索本可命中；
+  **但短词 LIKE 兜底只查标题/描述/URL**——中文标签常只有 2 个字（如「前端」），走不到 FTS 分支，搜不到。
+- 修复：LIKE 兜底分支增加 `bookmark_tags JOIN tags` 的 EXISTS 匹配（带 user_id 过滤与 LIKE 转义）。
+- 回归：TestSearchMatchesTagsFTS（≥3 字 FTS 命中）/ TestSearchMatchesTagsShort（2 字中文 LIKE 命中）。
+
+
+### 18.9 浏览器插件下载入口 + 免 Token 直连 + 双浏览器打包（2026-11-25）
+
+#### A. 右上角插件面板（登录后）
+- 列表页顶栏新增「🧩 浏览器插件」下拉：下载 Chrome / Firefox 插件 zip、一键连接、三步安装说明。
+
+#### B. 扩展打包（服务端动态 zip）
+- extension/embed.go（go:embed manifest.json *.html *.js icons/*）把扩展源文件嵌入二进制；
+  GET /extension/download/{chrome|firefox}（免登录）动态打 zip 返回。
+- Firefox MV3 差异在打包时改写 manifest：service_worker → background.scripts、
+  补 browser_specific_settings.gecko.id（strict_min_version 115）。一份源码两种浏览器。
+- 本站部署的包里 host_permissions/content_scripts 指向真实域名，装完即连；
+  开源镜像经同步脚本改写为 example.com 占位。
+
+#### C. 免 Token「直接登录」（站点桥）
+- 网页页签与扩展之间的跨上下文传递在 Chrome 可用 externally_connectable（但 Firefox 不支持该键，
+  且自托管解压安装的扩展 ID 不固定），故采用站点桥方案，两浏览器通用：
+  1. GET /extension/connect（已登录）：签发 label=「浏览器插件」的 API Token，渲染连接页；
+  2. 页面 postMessage 把 {baseUrl, token} 发给 sitesync.js（content script，只注入本站域名）；
+  3. 站点桥 chrome.runtime.sendMessage(type=connect) 转发后台；
+  4. 后台校验 sender.url 的 origin 必须等于 baseUrl 的 origin、token 形如 bmt_，通过后保存设置。
+- 连接失败提示需安装/更新插件（旧解压目录需手动重新加载才有 sitesync.js）。
+
+#### D. 快捷收藏增强
+- 右键菜单「收藏到我的书签」与 Ctrl+Shift+E 在保存时经 chrome.scripting 读取当前已打开
+  标签页的 og:description / meta description（浏览器本地，零网络），随书签一并提交。
+- 快捷入口三件套：插件弹窗、右键菜单、快捷键。
+
+#### E. 回归
+- TestExtensionDownload（zip 结构 + 双 manifest 断言）/ TestExtensionConnectPage（免登录 302、
+  登录后含 __bmConnect 与 bmt_）。
+
+
+### 18.10 分享功能：标签 / 网盘资源（2026-11-27 设计与实现）
+
+#### A. 范围与语义
+- 可分享：**标签**（动态——含该标签的全部书签，实时生效）与**网盘资源**（本人「全部文件」目录内的文件/文件夹，路径固定快照）。
+- 不可分享：**剪贴板**（明确排除，handler 只接受 tag/file 两种 kind）。
+- 接收方：**必须已用百度网盘登录本站**（用户明确要求）。未登录打开 /s/{slug} → 302 跳登录页。
+
+#### B. 数据模型
+- `shares`：id/user_id/kind('tag'|'file')/ref/slug/password/enabled/open_count/created_at。
+- `share_opens`：share_id+user_id 主键 —— 接收方凭密码首次打开后写入，构成其「分享给我」列表；
+  open_count 只对**首次接收**自增（INSERT OR IGNORE 影响行数判定），重复打开不虚增。
+
+#### C. 链接与密码
+- 链接 `{base}/s/{slug}`，slug 为 10 位随机（约 60bit 熵）；默认密码 6 位易读（数字+大写去易混字符）。
+- 密码**明文存储**（属主在「我的分享」可见可复制、可一键重置）——低强度分享凭据、属主可见是产品语义；
+  泄露风险以「仅限登录用户可读、属主可随时停用/重置」兜底。
+- 访问凭据：密码验证通过后种 `bm_share_<slug>` cookie（HttpOnly，12h，Path 限 /s/{slug}）。
+
+#### D. 防护
+- 密码错误**每 slug 连续 5 次 → 锁 10 分钟**（进程内限流）。
+- 文件分享的浏览与下载严格圈定在分享路径内：`underRoot(分享路径, 目标路径)` + 拒绝 `..`；
+  下载优先 302 dlink（属主令牌、限时签名），回退流式。
+- 标签分享校验标签归属；文件分享校验路径在本人 filesDir 内。
+
+#### E. 页面与入口
+- 侧栏新增「我的分享」/「分享给我」；我的分享含新建表单（标签下拉 / 网盘路径）与列表（链接+密码可复制、
+  打开数、接收人数、停用/启用、重置密码、删除）；网盘页每个资源的「管理」菜单加「分享」快捷入口。
+- 接收方「分享给我」列出：分享者昵称、类型、内容、接收时间、打开入口（停用的置灰）。
+- 分享访问页独立模板（无侧栏）：密码门 → 标签书签列表 / 网盘目录浏览（支持子目录导航与下载）。
+
+#### F. 回归
+- TestShareTagFlow（创建→密码错拒→正确密码进入→计入分享给我；剪贴板类型被拒）
+- TestShareFileBoundary（越界下载 403）
+- TestShare* 均验证 requireUser 登录门槛。
+

@@ -50,3 +50,9 @@ func (s *Store) DeleteAPITokens(ctx context.Context, userID int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, userID)
 	return err
 }
+
+// DeleteAPITokensByLabel 吊销某用户指定标签的 Token（用于一键连接时替换旧连接凭据）。
+func (s *Store) DeleteAPITokensByLabel(ctx context.Context, userID int64, label string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM api_tokens WHERE user_id = ? AND label = ?", userID, label)
+	return err
+}

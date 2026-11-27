@@ -10,7 +10,8 @@
     "alarms",
     "contextMenus",
     "notifications",
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
     "https://bookmark.example.com/*"
@@ -22,6 +23,13 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://bookmark.example.com/*"],
+      "js": ["sitesync.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_title": "Bookmark 快速收藏",
     "default_popup": "popup.html",

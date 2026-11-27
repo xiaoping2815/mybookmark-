@@ -597,3 +597,11 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .consent-form .agree{display:flex;gap:8px;align-items:flex-start;text-align:left;font-size:12.5px;line-height:1.6;color:var(--ink-3);margin-bottom:14px;cursor:pointer}
 .consent-form .agree input{margin-top:2px;accent-color:var(--primary);flex:none}
 .consent-form .agree a{color:var(--primary);text-decoration:underline}
+
+/* ── 顶栏浏览器插件下拉 ── */
+.ext-dl{position:relative;display:inline-block}
+.ext-dl>summary{list-style:none;cursor:pointer;user-select:none}
+.ext-dl>summary::-webkit-details-marker{display:none}
+.ext-dl[open]>summary{background:var(--fill);color:var(--primary)}
+.ext-dl-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:300px;display:flex;flex-direction:column;gap:8px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.10)}
+.ext-dl-note{font-size:12px;line-height:1.7;margin:0}

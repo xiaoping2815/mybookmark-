@@ -893,6 +893,79 @@
     });
   }
 
+
+  // ── 保存后自动补全标题/描述 ─────────────────────────────
+  // 保存成功跳转带 autofill=<id>（用户留空标题时）：
+  //   1) 先在用户浏览器本地 fetch 目标页（模拟用户访问；能过 CORS 才能读到）
+  //   2) 读不到（多数站点有 CORS 限制）→ 服务端 /api/v1/metadata 兜底抓取
+  //   3) 拿到后 PATCH /api/v1/bookmarks/<id>，只补用户留空的字段，然后刷新展示
+  function initAutofill() {
+    var params = new URLSearchParams(location.search);
+    var id = params.get('autofill');
+    if (!id || !params.get('msg') || !/^[a-z0-9]{6,40}$/.test(id)) { return; }
+    // 立即清掉参数，避免刷新/回退时重复触发
+    var clean = new URL(location.href);
+    clean.searchParams.delete('autofill');
+    history.replaceState(null, '', clean.pathname + clean.search);
+
+    jsonFetch('/api/v1/bookmarks/' + encodeURIComponent(id)).then(function (bm) {
+      if (!bm) { return null; }
+      var url = bm.url || bm.URL || '';
+      if (!/^https?:\/\//i.test(url)) { return null; }
+      return browserMeta(url)
+        .catch(function () { return null; })
+        .then(function (m) {
+          if (m && (m.title || m.description)) { return m; }
+          return jsonFetch('/api/v1/metadata', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: url })
+          });
+        })
+        .then(function (m) {
+          if (!m || (!m.title && !m.description)) { return null; }
+          var patch = {};
+          if (m.title) { patch.title = m.title; }
+          if (m.description) { patch.description = m.description; }
+          return jsonFetch('/api/v1/bookmarks/' + encodeURIComponent(id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+          });
+        })
+        .then(function (r) {
+          if (r && r.updated !== false) {
+            toast('已自动补全标题与描述');
+            setTimeout(function () { location.reload(); }, 700);
+          }
+        });
+    }).catch(function () { /* 抓不到就保持现状，不打扰用户 */ });
+  }
+
+  // 浏览器本地抓取：跨域大多被 CORS 拦截，能读到的站点直接用（零服务器流量）
+  function browserMeta(url) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) { ctrl.abort(); } }, 4000);
+    return fetch(url, { credentials: 'omit', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (res) {
+        clearTimeout(timer);
+        if (!res.ok) { throw new Error('http ' + res.status); }
+        return res.text();
+      })
+      .then(function (text) {
+        if (text.length > 300000) { text = text.slice(0, 300000); }
+        var doc = new DOMParser().parseFromString(text, 'text/html');
+        var pick = function (sel) {
+          var n = doc.querySelector(sel);
+          return n && n.getAttribute ? (n.getAttribute('content') || '') : '';
+        };
+        return {
+          title: (pick('meta[property="og:title"]') || doc.title || '').trim(),
+          description: (pick('meta[property="og:description"]') || pick('meta[name="description"]') || '').trim()
+        };
+      });
+  }
+
   // ── 启动 ────────────────────────────────────────────────
   function init() {
     markNav();
@@ -909,6 +982,7 @@
     initUploader();
     initClipboard();
     initPageSize();
+    initAutofill();
   }
 
   if (document.readyState === 'loading') {

@@ -222,6 +222,76 @@ func (c *Client) Download(ctx context.Context, accessToken, p string) (io.ReadCl
 	return readCloser{Reader: br, Closer: resp.Body}, size, nil
 }
 
+// ErrDirectNotSupported 表示 download 接口返回 200 直出内容（小文件形态），
+// 没有 dlink 可以 302，调用方应回退到 Download 流式转发。
+var ErrDirectNotSupported = errors.New("pan: download 直出内容，无法 302 直连")
+
+// GetDownloadURL 拿网盘文件的临时直链 dlink（不跟随重定向），供 web 层 302 给浏览器，
+// 下载流量不再流经服务器。三种响应形态：
+//  1. 302 → 返回 Location（常规）
+//  2. 200 JSON 信封含 dlink → 返回 dlink
+//  3. 200 直出文件内容（小文件）→ 返回 ErrDirectNotSupported
+//
+// 已实测（2026-11-24 服务器探针，DESIGN.md §18.7）：浏览器 UA 直接 GET dlink 返回 200，302 直连可行。
+func (c *Client) GetDownloadURL(ctx context.Context, accessToken, p string) (string, error) {
+	q := url.Values{}
+	q.Set("method", "download")
+	q.Set("access_token", accessToken)
+	q.Set("path", p)
+
+	nc := *c.stream
+	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.panBase+"/rest/2.0/xpan/file?"+q.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := nc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		loc := resp.Header.Get("Location")
+		if loc == "" {
+			return "", fmt.Errorf("pan: download 3xx 但无 Location")
+		}
+		return loc, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		if err := c.decode(resp.StatusCode, body, nil, "download"); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("pan: download http %d: %s", resp.StatusCode, snippet(body))
+	}
+
+	// 200 时预读最多 64KB：API 信封（含 dlink/errno）→ 返回 dlink；否则是直出内容
+	br := bufio.NewReaderSize(resp.Body, 64<<10)
+	peek, _ := br.Peek(64 << 10)
+	if len(peek) > 0 && peek[0] == '{' {
+		var env struct {
+			Dlink  string `json:"dlink"`
+			Errno  int    `json:"errno"`
+			Errmsg string `json:"errmsg"`
+		}
+		if json.Unmarshal(peek, &env) == nil && (env.Dlink != "" || env.Errno != 0) {
+			if env.Errno == -9 {
+				return "", ErrNotFound
+			}
+			if env.Errno != 0 {
+				return "", &APIError{Errno: env.Errno, Msg: env.Errmsg, Op: "download"}
+			}
+			if env.Dlink == "" {
+				return "", fmt.Errorf("pan: download 信封无 dlink")
+			}
+			return env.Dlink, nil
+		}
+	}
+	return "", ErrDirectNotSupported
+}
+
 type readCloser struct {
 	io.Reader
 	io.Closer

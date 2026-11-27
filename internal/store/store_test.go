@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitee.com/e7e7e7/mybookmark/internal/idgen"
 	"gitee.com/e7e7e7/mybookmark/internal/model"
 )
 
@@ -260,5 +261,43 @@ func TestSyncStateTransitions(t *testing.T) {
 	users, _ = st.DirtyUsers(ctx)
 	if len(users) != 0 {
 		t.Fatalf("dirty should be empty: %v", users)
+	}
+}
+
+// 标签搜索：≥3 字走 FTS（tags 列已入全文索引）。
+func TestSearchMatchesTagsFTS(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	uid := mustUser(t, s)
+	b := &model.Bookmark{ID: idgen.New(), URL: "https://go.example.com/", URLNorm: "https://go.example.com/",
+		Title: "某Go站点", Description: "", Tags: []string{"golang教程"}}
+	if err := s.CreateBookmark(ctx, uid, b); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	items, _, err := s.ListBookmarks(ctx, uid, BookmarkFilter{Query: "golang"})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != b.ID {
+		t.Fatalf("按标签全文搜索未命中: %+v", items)
+	}
+}
+
+// 标签搜索：2 字中文标签走 LIKE 兜底，同样要命中。
+func TestSearchMatchesTagsShort(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	uid := mustUser(t, s)
+	b := &model.Bookmark{ID: idgen.New(), URL: "https://fe.example.com/", URLNorm: "https://fe.example.com/",
+		Title: "前端小站", Description: "", Tags: []string{"前端"}}
+	if err := s.CreateBookmark(ctx, uid, b); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	items, _, err := s.ListBookmarks(ctx, uid, BookmarkFilter{Query: "前端"})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != b.ID {
+		t.Fatalf("短词标签搜索未命中: %+v", items)
 	}
 }

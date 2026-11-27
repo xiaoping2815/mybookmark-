@@ -14,8 +14,10 @@ import (
 func (s *Store) GetSyncState(ctx context.Context, userID int64) (model.SyncState, error) {
 	var st model.SyncState
 	var dirty int
-	err := s.db.QueryRowContext(ctx, `SELECT revision, dirty, IFNULL(dirty_at,0), last_sync_at, IFNULL(last_error,'')
-		FROM sync_state WHERE user_id = ?`, userID).Scan(&st.Revision, &dirty, &st.DirtyAt, &st.LastSyncAt, &st.LastError)
+	err := s.db.QueryRowContext(ctx, `SELECT revision, dirty, IFNULL(dirty_at,0), last_sync_at, IFNULL(last_error,''),
+		IFNULL(remote_size,0), IFNULL(remote_mtime,0)
+		FROM sync_state WHERE user_id = ?`, userID).Scan(&st.Revision, &dirty, &st.DirtyAt, &st.LastSyncAt, &st.LastError,
+		&st.RemoteSize, &st.RemoteMtime)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.SyncState{}, nil
@@ -69,6 +71,16 @@ func (s *Store) BumpRevision(ctx context.Context, userID int64) (int64, error) {
 		return 0, err
 	}
 	return rev, nil
+}
+
+// SetRemoteMeta 记录远端 bookmarks.json 最近一次成功同步时的 size 与 mtime，
+// 供对账用「size+mtime 未变化」跳过完整下载。行不存在时补建（不影响其余状态列）。
+func (s *Store) SetRemoteMeta(ctx context.Context, userID int64, size, mtime int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sync_state (user_id, remote_size, remote_mtime)
+		VALUES (?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET remote_size = excluded.remote_size, remote_mtime = excluded.remote_mtime`,
+		userID, size, mtime)
+	return err
 }
 
 // SetSyncError 记录最近一次同步错误。

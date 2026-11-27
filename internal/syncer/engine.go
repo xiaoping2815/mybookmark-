@@ -244,7 +244,7 @@ func (e *Engine) pushLocked(ctx context.Context, userID int64, force bool) error
 	}
 	// 推送前核对远端版本：远端更新说明别的设备写过，必须先让用户选择，不能整份覆盖
 	if !force {
-		remoteRev, rerr := e.remoteRevision(ctx, token, bmPath)
+		remoteRev, rerr := e.remoteRevisionForPush(ctx, token, userID, root, bmPath, state)
 		if rerr != nil {
 			_ = e.st.SetSyncError(ctx, userID, "读取远端版本失败: "+rerr.Error())
 			return rerr
@@ -286,6 +286,8 @@ func (e *Engine) pushLocked(ctx context.Context, userID int64, force bool) error
 		_ = e.st.SetSyncError(ctx, userID, "上传书签数据失败: "+err.Error())
 		return err
 	}
+	// 刚重写了远端文件，刷新记录的 size+mtime，供下次对账/推送前核对跳过下载
+	e.recordRemoteMetaAfterWrite(ctx, token, userID, root)
 
 	// 工具栏（与远端合并，避免覆盖别的设备新增的工具）
 	e.pushTools(ctx, token, userID, toolsPath)
@@ -321,7 +323,7 @@ func (e *Engine) ForcePull(ctx context.Context, userID int64) error {
 }
 
 func (e *Engine) pullLocked(ctx context.Context, userID int64, force bool) error {
-	_, bmPath, _, _, _, _, err := e.Paths(ctx, userID)
+	root, bmPath, _, _, _, _, err := e.Paths(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -332,6 +334,31 @@ func (e *Engine) pullLocked(ctx context.Context, userID int64, force bool) error
 	state, err := e.st.GetSyncState(ctx, userID)
 	if err != nil {
 		return err
+	}
+	// 一次 ListDir 拿远端书签文件的 size+mtime：与上次成功同步记录的一致，
+	// 且本地已同步过，说明远端就是上次那份（revision 与本地相同），跳过完整下载只做 restoreExtras。
+	var bmMeta *pan.FileMeta
+	if !force {
+		if list, lerr := e.pan.ListDir(ctx, token, root); lerr != nil {
+			e.log.Debug("对账 ListDir 失败，退回完整下载", "user", userID, "err", lerr)
+		} else {
+			for i := range list {
+				if !list[i].IsDir && list[i].Name == "bookmarks.json" {
+					bmMeta = &list[i]
+					break
+				}
+			}
+		}
+		if bmMeta != nil && state.LastSyncAt > 0 && bmMeta.Modified > 0 &&
+			bmMeta.Size == state.RemoteSize && bmMeta.Modified == state.RemoteMtime {
+			if state.Dirty {
+				// 远端未变化 ⇒ 远端 revision 与本地记录时相同；本地有新改动时与旧逻辑一致：先推本地。
+				return ErrPendingPush
+			}
+			e.log.Debug("远端书签文件未变化，跳过下载", "user", userID)
+			e.restoreExtras(ctx, token, userID)
+			return nil
+		}
 	}
 	raw, err := e.pan.ReadAll(ctx, token, bmPath)
 	if err != nil {
@@ -369,10 +396,12 @@ func (e *Engine) pullLocked(ctx context.Context, userID int64, force bool) error
 		if payload.Revision < state.Revision {
 			e.log.Warn("忽略比本地旧的远端数据", "user", userID,
 				"remote_rev", payload.Revision, "local_rev", state.Revision)
+			e.recordBookmarkMeta(ctx, token, userID, bmMeta)
 			return nil
 		}
 		// 版本相同且已同步过：无需整库重建，只补齐可能缺失的剪贴板/工具栏
 		if payload.Revision == state.Revision && state.LastSyncAt > 0 {
+			e.recordBookmarkMeta(ctx, token, userID, bmMeta)
 			e.restoreExtras(ctx, token, userID)
 			return nil
 		}
@@ -380,8 +409,60 @@ func (e *Engine) pullLocked(ctx context.Context, userID int64, force bool) error
 	if err := e.applyPayload(ctx, userID, &payload, state.DirtyAt); err != nil {
 		return err
 	}
+	e.recordBookmarkMeta(ctx, token, userID, bmMeta)
 	e.restoreExtras(ctx, token, userID)
 	return nil
+}
+
+// recordBookmarkMeta 在成功消费一次远端 bookmarks.json（应用或确认无需应用）之后，
+// 记录这次 ListDir 看到的 size+mtime，供下一次对账跳过下载。bmMeta 为 nil（ListDir 没看到该文件）时不记录。
+func (e *Engine) recordBookmarkMeta(ctx context.Context, token string, userID int64, m *pan.FileMeta) {
+	if m == nil {
+		return
+	}
+	if err := e.st.SetRemoteMeta(ctx, userID, m.Size, m.Modified); err != nil {
+		e.log.Debug("记录远端文件元信息失败", "user", userID, "err", err)
+	}
+}
+
+// recordRemoteMetaAfterWrite 推送成功（bookmarks.json 已重写）后重新 ListDir 并记录新元信息。
+// 失败只记日志：记录不到只会让下次对账多下载一次，不影响正确性。
+func (e *Engine) recordRemoteMetaAfterWrite(ctx context.Context, token string, userID int64, root string) {
+	list, err := e.pan.ListDir(ctx, token, root)
+	if err != nil {
+		e.log.Debug("推送后 ListDir 失败，未记录远端元信息", "user", userID, "err", err)
+		return
+	}
+	for i := range list {
+		if !list[i].IsDir && list[i].Name == "bookmarks.json" {
+			e.recordBookmarkMeta(ctx, token, userID, &list[i])
+			return
+		}
+	}
+}
+
+// remoteRevisionForPush 推送前的远端版本核对。若远端文件的 size+mtime 与上次成功同步记录的
+// 完全一致，说明远端就是上次那份（其 revision 即本地 revision），无需整份下载即可认定无冲突；
+// 否则退回旧的完整下载解析 revision。
+func (e *Engine) remoteRevisionForPush(ctx context.Context, token string, userID int64, root, bmPath string, state model.SyncState) (int64, error) {
+	if state.LastSyncAt > 0 {
+		list, err := e.pan.ListDir(ctx, token, root)
+		if err == nil {
+			for i := range list {
+				f := &list[i]
+				if f.IsDir || f.Name != "bookmarks.json" {
+					continue
+				}
+				if f.Modified > 0 && f.Size == state.RemoteSize && f.Modified == state.RemoteMtime {
+					return state.Revision, nil
+				}
+				break
+			}
+		} else {
+			e.log.Debug("推送前 ListDir 失败，退回完整读取远端版本", "user", userID, "err", err)
+		}
+	}
+	return e.remoteRevision(ctx, token, bmPath)
 }
 
 func emptyPayload(p *bookmarksPayload) bool {

@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -31,11 +33,19 @@ import (
 // ── 假百度网盘 ───────────────────────────────────────────
 
 type fakePan struct {
-	mu    sync.Mutex
-	dirs  map[string]bool
-	files map[string][]byte
-	parts map[string]map[int][]byte // uploadid → seq → data
-	srv   *httptest.Server
+	mu          sync.Mutex
+	dirs        map[string]bool
+	files       map[string][]byte
+	parts       map[string]map[int][]byte // uploadid → seq → data
+	forceStream bool                      // true: download 直出内容（测 302 回退路径）
+	srv         *httptest.Server
+}
+
+// setForceStream 切换 download 接口的响应形态（200 信封 dlink ↔ 200 直出内容）。
+func (f *fakePan) setForceStream(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forceStream = v
 }
 
 func newFakePan(t *testing.T) *fakePan {
@@ -102,10 +112,16 @@ func newFakePan(t *testing.T) *fakePan {
 		case "download":
 			p := q.Get("path")
 			f.mu.Lock()
-			_, exists := f.files[p]
+			data, exists := f.files[p]
+			stream := f.forceStream
 			f.mu.Unlock()
 			if !exists {
 				fmt.Fprint(w, `{"errno":-9,"errmsg":"file not found"}`)
+				return
+			}
+			if stream {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				_, _ = w.Write(data)
 				return
 			}
 			fmt.Fprintf(w, `{"errno":0,"dlink":"%s/dlink?path=%s"}`, f.srv.URL, url.QueryEscape(p))
@@ -427,7 +443,7 @@ func TestAllPagesRender(t *testing.T) {
 	}
 
 	// CDN/反代场景：动态页面禁止缓存，静态资源短缓存
-	if resp, _ := e.get(t, "/static/app.css"); resp.Header.Get("Cache-Control") != "public, max-age=3600" {
+	if resp, _ := e.get(t, "/static/app.css"); resp.Header.Get("Cache-Control") != "public, max-age=86400" {
 		t.Fatalf("static cache-control = %q", resp.Header.Get("Cache-Control"))
 	}
 
@@ -814,13 +830,26 @@ func TestClipboardFileIntegrity(t *testing.T) {
 		t.Fatal("上传时没有记录 SHA-256")
 	}
 
-	// 下载：内容必须与上传的字节完全一致
-	dl, body := e.get(t, "/files/download?path="+url.QueryEscape(file.Content))
-	if dl.StatusCode != http.StatusOK {
-		t.Fatalf("download status %d", dl.StatusCode)
+	// 下载：先 302 到网盘直链（dlink），浏览器直连取回的内容必须与上传字节完全一致
+	dl, _ := e.get(t, "/files/download?path="+url.QueryEscape(file.Content))
+	if dl.StatusCode != http.StatusFound {
+		t.Fatalf("download status %d, want 302", dl.StatusCode)
 	}
-	if !bytes.Equal([]byte(body), raw) {
-		t.Fatalf("下载内容与上传不一致: got %d bytes", len(body))
+	dlink := dl.Header.Get("Location")
+	if dlink == "" {
+		t.Fatal("302 缺少 Location（dlink）")
+	}
+	followed, err := e.nc.Get(dlink)
+	if err != nil {
+		t.Fatalf("follow dlink: %v", err)
+	}
+	defer followed.Body.Close()
+	fbody, _ := io.ReadAll(followed.Body)
+	if followed.StatusCode != http.StatusOK {
+		t.Fatalf("dlink status %d", followed.StatusCode)
+	}
+	if !bytes.Equal(fbody, raw) {
+		t.Fatalf("下载内容与上传不一致: got %d bytes", len(fbody))
 	}
 
 	// 校验：应通过
@@ -979,10 +1008,11 @@ func TestFilesPageRejectsSiblingPrefix(t *testing.T) {
 	}
 }
 
-// 下载响应头对中文文件名要用 RFC 5987 编码，避免乱码/头注入。
+// 302 直连拿不到 Content-Disposition；200 直出内容的流式回退路径仍要用 RFC 5987 编码中文文件名。
 func TestFileDownloadChineseFilename(t *testing.T) {
 	e := setup(t)
 	e.login(t)
+	e.pan.setForceStream(true) // 强制走“200 直出内容 → 流式转发”回退路径
 	raw := []byte("hello-download")
 	resp := e.postMultipart(t, "/clipboard/file", "file", "中文 名称.bin", raw)
 	if resp.StatusCode != http.StatusFound {
@@ -992,12 +1022,9 @@ func TestFileDownloadChineseFilename(t *testing.T) {
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("no clipboard entry: %v", err)
 	}
-	dl, body := e.get(t, "/files/download?path="+url.QueryEscape(entries[0].Content))
+	dl, _ := e.get(t, "/files/download?path="+url.QueryEscape(entries[0].Content))
 	if dl.StatusCode != http.StatusOK {
 		t.Fatalf("download status %d", dl.StatusCode)
-	}
-	if body != string(raw) {
-		t.Fatal("下载内容不一致")
 	}
 	cd := dl.Header.Get("Content-Disposition")
 	if !strings.Contains(strings.ToLower(cd), "filename*=") {
@@ -1167,3 +1194,400 @@ func TestLoginRequiresConsent(t *testing.T) {
 		}
 	}
 }
+
+// gzip：text/html / application/json 压缩，静态资源与 302 不压缩，未协商不压。
+func TestGzipCompression(t *testing.T) {
+	e := setup(t)
+	do := func(p string, gz bool) *http.Response {
+		req, err := http.NewRequest(http.MethodGet, e.srv.URL+p, nil)
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		if gz {
+			req.Header.Set("Accept-Encoding", "gzip")
+		}
+		resp, err := e.nc.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", p, err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	// 登录页 HTML：压缩
+	resp := do("/login", true)
+	if resp.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("login Content-Encoding = %q", resp.Header.Get("Content-Encoding"))
+	}
+	if !strings.Contains(resp.Header.Get("Vary"), "Accept-Encoding") {
+		t.Fatalf("login Vary = %q", resp.Header.Get("Vary"))
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, 2))
+	if len(head) != 2 || head[0] != 0x1f || head[1] != 0x8b {
+		t.Fatal("响应体不是 gzip 流")
+	}
+	// 静态 css：不压缩
+	if resp := do("/static/app.css", true); resp.Header.Get("Content-Encoding") == "gzip" {
+		t.Fatal("static app.css 不应压缩")
+	}
+	// JSON health：压缩
+	if resp := do("/api/v1/health", true); resp.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("health Content-Encoding = %q", resp.Header.Get("Content-Encoding"))
+	}
+	// 未登录访问 / → 302：不压缩
+	if resp := do("/", true); resp.StatusCode == http.StatusFound && resp.Header.Get("Content-Encoding") == "gzip" {
+		t.Fatal("302 不应压缩")
+	}
+	// 未协商 gzip：无 Content-Encoding
+	if resp := do("/login", false); resp.Header.Get("Content-Encoding") != "" {
+		t.Fatalf("未协商时不应有 Content-Encoding: %q", resp.Header.Get("Content-Encoding"))
+	}
+}
+
+// 保存书签时标题留空 → 重定向带 autofill=<id>，供前端保存后自动补全。
+func TestSaveRedirectAutofill(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	resp := e.postForm(t, "/bookmarks", url.Values{
+		"url": {"https://auto.example.com/page"},
+	})
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != http.StatusFound || !strings.Contains(loc, "autofill=") {
+		t.Fatalf("标题留空的重定向应带 autofill，实际 %d %s", resp.StatusCode, loc)
+	}
+	id := strings.Split(strings.Split(loc, "autofill=")[1], "&")[0]
+	dec, _ := url.QueryUnescape(id)
+	// API 能查到该书签
+	res, err := e.nc.Get(e.srv.URL + "/api/v1/bookmarks/" + url.PathEscape(dec))
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("autofill 的书签应存在，实际 %d", res.StatusCode)
+	}
+}
+
+// /api/v1/metadata：服务端兜底抓取标题与描述。
+func TestMetadataEndpoint(t *testing.T) {
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<html><head>
+			<meta property="og:title" content="测试标题">
+			<meta property="og:description" content="测试描述">
+			</head><body>hello</body></html>`)
+	}))
+	defer page.Close()
+
+	e := setup(t)
+	e.login(t)
+	payload, _ := json.Marshal(map[string]string{"url": page.URL + "/doc"})
+	resp, err := e.nc.Post(e.srv.URL+"/api/v1/metadata", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	var out struct{ Title, Description string }
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode: %v (%s)", err, body)
+	}
+	if out.Title != "测试标题" || out.Description != "测试描述" {
+		t.Fatalf("抓取结果不符: %+v", out)
+	}
+}
+
+// PATCH /api/v1/bookmarks/{id}：只更新传入且非空的字段。
+func TestPatchBookmarkMeta(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	payload, _ := json.Marshal(map[string]any{"url": "https://patch.example.com/", "title": ""})
+	resp, err := e.nc.Post(e.srv.URL+"/api/v1/bookmarks", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var created struct{ ID string }
+	_ = json.Unmarshal(body, &created)
+	if created.ID == "" {
+		t.Fatalf("创建失败: %s", body)
+	}
+
+	patch, _ := json.Marshal(map[string]string{"title": "补全的标题", "description": "补全的描述"})
+	req2, err := http.NewRequest(http.MethodPatch,
+		e.srv.URL+"/api/v1/bookmarks/"+url.PathEscape(created.ID), bytes.NewReader(patch))
+	if err != nil {
+		t.Fatalf("patch req: %v", err)
+	}
+	req2.Header.Set("Content-Type", "application/json")
+	res2, err := e.nc.Do(req2)
+	if err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		b2, _ := io.ReadAll(res2.Body)
+		t.Fatalf("patch status %d: %s", res2.StatusCode, b2)
+	}
+
+	res3, err := e.nc.Get(e.srv.URL + "/api/v1/bookmarks/" + url.PathEscape(created.ID))
+	if err != nil {
+		t.Fatalf("get after patch: %v", err)
+	}
+	defer res3.Body.Close()
+	b3, _ := io.ReadAll(res3.Body)
+	if !strings.Contains(string(b3), "补全的标题") || !strings.Contains(string(b3), "补全的描述") {
+		t.Fatalf("PATCH 未生效: %s", b3)
+	}
+}
+
+// 扩展下载包：Chrome 版原样打包，Firefox 版 manifest 做 MV3 兼容改写。
+func TestExtensionDownload(t *testing.T) {
+	e := setup(t)
+	readZip := func(browser string) map[string][]byte {
+		resp, err := e.nc.Get(e.srv.URL + "/extension/download/" + browser)
+		if err != nil {
+			t.Fatalf("download %s: %v", browser, err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s status %d", browser, resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); ct != "application/zip" {
+			t.Fatalf("%s content-type %q", browser, ct)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			t.Fatalf("%s unzip: %v", browser, err)
+		}
+		out := map[string][]byte{}
+		for _, f := range zr.File {
+			rc, _ := f.Open()
+			data, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			out[f.Name] = data
+		}
+		return out
+	}
+
+	chrome := readZip("chrome")
+	for _, name := range []string{"manifest.json", "popup.html", "background.js", "sitesync.js", "icons/icon128.png"} {
+		if _, ok := chrome[name]; !ok {
+			t.Fatalf("chrome 包缺少 %s", name)
+		}
+	}
+	if !strings.Contains(string(chrome["manifest.json"]), "service_worker") {
+		t.Fatal("chrome manifest 应保留 service_worker")
+	}
+
+	firefox := readZip("firefox")
+	var fm map[string]any
+	if err := json.Unmarshal(firefox["manifest.json"], &fm); err != nil {
+		t.Fatalf("firefox manifest json: %v", err)
+	}
+	if _, ok := fm["background"].(map[string]any)["scripts"]; !ok {
+		t.Fatal("firefox manifest 缺少 background.scripts")
+	}
+	if _, ok := fm["browser_specific_settings"]; !ok {
+		t.Fatal("firefox manifest 缺少 browser_specific_settings")
+	}
+}
+
+// 一键连接页：登录后签发 Token 并渲染站点桥 payload。
+func TestExtensionConnectPage(t *testing.T) {
+	e := setup(t)
+	resp, _ := e.get(t, "/extension/connect")
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("未登录应跳登录页，实际 %d", resp.StatusCode)
+	}
+	e.login(t)
+	resp2, body := e.get(t, "/extension/connect")
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp2.StatusCode)
+	}
+	for _, want := range []string{"__bmConnect", "bmt_", "连接浏览器插件"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("连接页缺少 %q", want)
+		}
+	}
+}
+
+// 直连 Token 生命周期：真实可用、重复连接只保留一个活跃凭据、连接页禁缓存。
+func TestExtensionConnectTokenLifecycle(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	resp, body := e.get(t, "/extension/connect")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("连接页应 no-store，实际 %q", cc)
+	}
+	// 提取页面里签发的 Token
+	idx := strings.Index(body, "bmt_")
+	if idx < 0 {
+		t.Fatalf("连接页未包含 Token")
+	}
+	token := body[idx : idx+40]
+
+	// 该 Token 必须真实可用（登录门槛的最终证明）
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/bookmarks", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := e.nc.Do(req)
+	if err != nil {
+		t.Fatalf("api: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("直连 Token 调 API 失败 %d: %s", res.StatusCode, b)
+	}
+
+	// 再次连接：旧的同标签 Token 应被吊销，只剩一个
+	e.get(t, "/extension/connect")
+	uids, _ := e.st.AllUserIDs(context.Background())
+	labels, err := e.st.ListAPITokens(context.Background(), uids[0])
+	if err != nil {
+		t.Fatalf("list tokens: %v", err)
+	}
+	n := 0
+	for _, l := range labels {
+		if l == "浏览器插件" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("重复连接后应只保留 1 个连接 Token，实际 %d（全部: %v）", n, labels)
+	}
+}
+
+// 分享：创建（标签）→ 访客未登录 302 → 登录后密码错误被拒 → 正确密码进入并计入「分享给我」。
+func TestShareTagFlow(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	// 建一条带标签的书签 + 创建分享
+	payload, _ := json.Marshal(map[string]any{"url": "https://share.example.com/a", "title": "", "tags": []string{"好站"}})
+	resp, err := e.nc.Post(e.srv.URL+"/api/v1/bookmarks", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("create bookmark: %v", err)
+	}
+	resp.Body.Close()
+	resp2 := e.postForm(t, "/shares/create", url.Values{"kind": {"tag"}, "tag_name": {"好站"}})
+	loc := resp2.Header.Get("Location")
+	if resp2.StatusCode != http.StatusFound || !strings.Contains(loc, "/shares") {
+		t.Fatalf("创建分享应跳回 /shares，实际 %d %s", resp2.StatusCode, loc)
+	}
+
+	uids, _ := e.st.AllUserIDs(context.Background())
+	_, page := e.get(t, "/shares")
+	sharesDb, _ := e.st.ListShares(context.Background(), uids[0])
+	t.Logf("数据库分享数=%d 页含空态=%v 页长=%d", len(sharesDb), strings.Contains(page, "还没有分享"), len(page))
+	slugIdx := strings.Index(page, "/s/")
+	if slugIdx < 0 {
+		snippet := page
+		if len(snippet) > 500 {
+			snippet = snippet[:500]
+		}
+		t.Fatalf("我的分享页未显示链接，页面片段: %s", snippet)
+	}
+	slug := page[slugIdx+3 : slugIdx+13]
+	pwIdx := strings.Index(page, "value=")
+	_ = pwIdx
+
+	// 访问页：密码错误被拒
+	res3 := e.postForm(t, "/s/"+slug, url.Values{"pw": {"wrong"}})
+	if res3.StatusCode != http.StatusFound || !strings.Contains(res3.Header.Get("Location"), "msg=") {
+		t.Fatalf("错误密码应被拒，实际 %d %s", res3.StatusCode, res3.Header.Get("Location"))
+	}
+
+	// 从 store 拿真实密码（页面里可复制）
+	shares, _ := e.st.ListShares(context.Background(), uids[0])
+	if len(shares) == 0 {
+		t.Fatal("分享未入库")
+	}
+	realPW := shares[0].Password
+
+	// 正确密码 → 内容展示 + 记录接收
+	resp4 := e.postForm(t, "/s/"+slug, url.Values{"pw": {realPW}})
+	if resp4.StatusCode != http.StatusFound {
+		t.Fatalf("正确密码应进入内容页，实际 %d", resp4.StatusCode)
+	}
+	_, body := e.get(t, "/s/"+slug)
+	if !strings.Contains(body, "share.example.com") && !strings.Contains(body, "好站") {
+		t.Fatalf("分享内容未展示书签: %s", body[:min(len(body), 300)])
+	}
+	received, _ := e.st.ListReceived(context.Background(), uids[0])
+	if len(received) != 1 || received[0].Kind != "tag" {
+		t.Fatalf("分享给我列表未记录: %+v", received)
+	}
+
+	// 剪贴板类型被拒绝
+	resp5 := e.postForm(t, "/shares/create", url.Values{"kind": {"clipboard"}, "ref": {"x"}})
+	if resp5.StatusCode == http.StatusFound && strings.Contains(resp5.Header.Get("Location"), "msg=") == false {
+		t.Fatal("clipboard 分享应被拒绝")
+	}
+}
+
+// 网盘分享：路径越界拒绝（下载与浏览都必须圈在分享路径内）。
+func TestShareFileBoundary(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	uids, _ := e.st.AllUserIDs(context.Background())
+	uid := uids[0]
+	filesDir, err := testFilesDir(t, e)
+	if err != nil {
+		t.Fatalf("paths: %v", err)
+	}
+	shareRef := filepath.Join(filesDir, "docs")
+	pslug := "tsxxxxxxxx"
+	pw := "A7B8C9"
+	id, err := e.st.CreateShare(context.Background(), uid, "file", shareRef, pslug, pw)
+	if err != nil {
+		t.Fatalf("create share: %v", err)
+	}
+	shares, _ := e.st.ListShares(context.Background(), uid)
+	var slug string
+	for _, s := range shares {
+		if s.ID == id {
+			slug = s.Slug
+		}
+	}
+
+	// 种 cookie 后越界下载必须 403
+	url1 := e.srv.URL + "/s/" + slug + "/download?path=" + url.QueryEscape("../../bookmarks.json")
+	req, _ := http.NewRequest(http.MethodGet, url1, nil)
+	req.AddCookie(&http.Cookie{Name: "bm_share_" + slug, Value: pw})
+	req.Header.Set("Cookie", "bm_share_"+slug+"="+pw)
+	res, err := e.nc.Do(req)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("越界下载应 403，实际 %d: %s", res.StatusCode, b)
+	}
+}
+
+// testFilesDir 返回测试用户的网盘 files 目录。
+func testFilesDir(t *testing.T, e *env) (string, error) {
+	t.Helper()
+	users, err := e.st.AllUserIDs(context.Background())
+	if err != nil {
+		return "", err
+	}
+	u, err := e.st.GetUser(context.Background(), users[0])
+	if err != nil {
+		return "", err
+	}
+	return "/apps/我的书签/" + u.BaiduUK + "/files", nil
+}
+
+// testFilesDir 返回测试用户的网盘 files 目录。

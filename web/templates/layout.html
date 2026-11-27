@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>{{block "title" .}}我的书签{{end}}</title>
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v={{staticV}}">
+<script src="/static/app.js?v={{staticV}}" defer></script>
 </head>
 <body class="app">
 
@@ -28,6 +28,8 @@
     <a class="mi" href="/files" data-nav="files"><span class="mi-ic">☁️</span><span class="mi-tx">网盘</span><span class="n">默认</span></a>
     <a class="mi" href="/clipboard" data-nav="clipboard"><span class="mi-ic">📋</span><span class="mi-tx">我的剪贴板</span></a>
     <a class="mi" href="/tools" data-nav="tools"><span class="mi-ic">✚</span><span class="mi-tx">自定义工具</span></a>
+    <a class="mi" href="/shares" data-nav="shares"><span class="mi-ic">🔗</span><span class="mi-tx">我的分享</span></a>
+    <a class="mi" href="/shares/with-me" data-nav="shares-withme"><span class="mi-ic">📥</span><span class="mi-tx">分享给我</span></a>
   </div>
 
   {{/* 文件夹树 + 标签：由 list.html 覆盖定义，其余页面留空 */}}

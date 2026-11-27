@@ -59,6 +59,8 @@ func (s *Store) migrate(ctx context.Context) error {
 	cols := []struct{ table, column, ddl string }{
 		{"clipboard_entries", "sha256", `ALTER TABLE clipboard_entries ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''`},
 		{"sync_state", "dirty_at", `ALTER TABLE sync_state ADD COLUMN dirty_at INTEGER NOT NULL DEFAULT 0`},
+		{"sync_state", "remote_size", `ALTER TABLE sync_state ADD COLUMN remote_size INTEGER NOT NULL DEFAULT 0`},
+		{"sync_state", "remote_mtime", `ALTER TABLE sync_state ADD COLUMN remote_mtime INTEGER NOT NULL DEFAULT 0`},
 	}
 	for _, c := range cols {
 		ok, err := s.hasColumn(ctx, c.table, c.column)

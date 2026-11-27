@@ -200,14 +200,17 @@ func (s *Server) handleBookmarkSave(w http.ResponseWriter, r *http.Request, uid 
 		http.Redirect(w, r, "/?msg="+url.QueryEscape("URL 无效："+err.Error()), http.StatusFound)
 		return
 	}
+	titleWasEmpty := strings.TrimSpace(title) == ""
 	if title == "" {
 		title = rawURL
 	}
 
 	var saveErr error
+	var newID string
 	if editID == "" {
+		newID = idgen.New()
 		b := &model.Bookmark{
-			ID: idgen.New(), URL: rawURL, URLNorm: norm, Title: title, Description: desc,
+			ID: newID, URL: rawURL, URLNorm: norm, Title: title, Description: desc,
 			FolderID: folderID, Tags: tags, Favorite: favorite,
 		}
 		saveErr = s.st.CreateBookmark(r.Context(), uid, b)
@@ -235,7 +238,12 @@ func (s *Server) handleBookmarkSave(w http.ResponseWriter, r *http.Request, uid 
 		return
 	}
 	s.sync.Notify(uid)
-	http.Redirect(w, r, "/?msg="+url.QueryEscape("已保存，稍后自动同步到网盘"), http.StatusFound)
+	loc := "/?msg=" + url.QueryEscape("已保存，稍后自动同步到网盘")
+	if editID == "" && titleWasEmpty {
+		// 标题留空 → 让浏览器在保存后本地/服务端抓取标题与描述并回填
+		loc += "&autofill=" + url.QueryEscape(newID)
+	}
+	http.Redirect(w, r, loc, http.StatusFound)
 }
 
 func (s *Server) handleBookmarkDelete(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -630,6 +638,12 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, uid 
 	tok, err := s.token(r.Context(), uid)
 	if err != nil {
 		http.Error(w, "令牌不可用", http.StatusInternalServerError)
+		return
+	}
+	// 先拿 dlink：302 让浏览器直连网盘（实验确认浏览器 UA 可直接 GET dlink，DESIGN.md §18.7），
+	// 拿不到（小文件 200 直出 / 接口异常）就回退到下面的流式转发，行为与旧版一致。
+	if dlink, err := s.pan.GetDownloadURL(r.Context(), tok, p); err == nil && dlink != "" {
+		http.Redirect(w, r, dlink, http.StatusFound)
 		return
 	}
 	rc, size, err := s.pan.Download(r.Context(), tok, p)

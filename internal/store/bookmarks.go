@@ -76,8 +76,12 @@ func (s *Store) ListBookmarks(ctx context.Context, userID int64, f BookmarkFilte
 			args = append(args, userID, ftsQuery(q))
 		} else {
 			like := "%" + likeEscape(q) + "%"
-			where = append(where, `(b.title LIKE ? ESCAPE '\' OR b.description LIKE ? ESCAPE '\' OR b.url LIKE ? ESCAPE '\')`)
-			args = append(args, like, like, like)
+			// 短词兜底除标题/描述/URL 外，还要覆盖标签名（中文标签常只有 2 个字，够不到 FTS 分支）
+			where = append(where, `(b.title LIKE ? ESCAPE '\' OR b.description LIKE ? ESCAPE '\' OR b.url LIKE ? ESCAPE '\'
+				OR b.id IN (SELECT bt.bookmark_id FROM bookmark_tags bt
+					JOIN tags t ON t.id = bt.tag_id
+					WHERE t.user_id = ? AND t.name LIKE ? ESCAPE '\'))`)
+			args = append(args, like, like, like, userID, like)
 		}
 	}
 

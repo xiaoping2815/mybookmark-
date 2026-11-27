@@ -66,11 +66,13 @@ type Tool struct {
 
 // SyncState 记录某用户的同步状态（本地缓存，权威在网盘）。
 type SyncState struct {
-	Revision   int64
-	Dirty      bool
-	DirtyAt    int64 // 每次本地变更自增，用于判断推送期间是否有新改动
-	LastSyncAt int64
-	LastError  string
+	Revision    int64
+	Dirty       bool
+	DirtyAt     int64 // 每次本地变更自增，用于判断推送期间是否有新改动
+	LastSyncAt  int64
+	LastError   string
+	RemoteSize  int64 // 远端 bookmarks.json 最近一次成功同步时的 size，用于对账跳过下载
+	RemoteMtime int64 // 远端 bookmarks.json 最近一次成功同步时的 server_mtime
 }
 
 // Upload 是大文件分片上传会话。

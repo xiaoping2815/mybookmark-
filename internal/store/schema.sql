@@ -109,7 +109,9 @@ CREATE TABLE IF NOT EXISTS sync_state (
     dirty        INTEGER NOT NULL DEFAULT 0,
     dirty_at     INTEGER NOT NULL DEFAULT 0,
     last_sync_at INTEGER NOT NULL DEFAULT 0,
-    last_error   TEXT    NOT NULL DEFAULT ''
+    last_error   TEXT    NOT NULL DEFAULT '',
+    remote_size  INTEGER NOT NULL DEFAULT 0,
+    remote_mtime INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS api_tokens (
@@ -143,3 +145,26 @@ CREATE TABLE IF NOT EXISTS consent_logs (
     created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_consent_user ON consent_logs(user_id);
+
+-- 标签 / 网盘资源分享（剪贴板不允许分享，不入此表）
+CREATE TABLE IF NOT EXISTS shares (
+    id         TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    kind       TEXT    NOT NULL,              -- 'tag' | 'file'
+    ref        TEXT    NOT NULL,              -- 标签名 或 本人 filesDir 内绝对路径
+    slug       TEXT    NOT NULL UNIQUE,
+    password   TEXT    NOT NULL,              -- 分享密码（属主可见可复制，可重置）
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    open_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
+
+-- 接收记录：登录用户凭密码首次打开后进入其「分享给我」
+CREATE TABLE IF NOT EXISTS share_opens (
+    share_id  TEXT    NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+    user_id   INTEGER NOT NULL,
+    opened_at INTEGER NOT NULL,
+    PRIMARY KEY (share_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_share_opens_user ON share_opens(user_id);

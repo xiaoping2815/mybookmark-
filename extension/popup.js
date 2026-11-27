@@ -144,7 +144,24 @@ async function saveCurrentPage() {
   els.saveBtn.disabled = true;
   els.saveBtn.textContent = '收藏中…';
   try {
-    const res = await apiCreateBookmark(url, state.tab.title || url, state.settings);
+    // 浏览器本地抓取：直接读当前标签页已打开页面的描述，不发网络请求
+    let description = '';
+    try {
+      if (chrome.scripting && state.tab && state.tab.id) {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: state.tab.id },
+          func: function () {
+            const m = document.querySelector('meta[property="og:description"]') ||
+                      document.querySelector('meta[name="description"]');
+            return m && m.content ? m.content.trim() : '';
+          },
+        });
+        if (results && results[0] && results[0].result) { description = results[0].result; }
+      }
+    } catch (err) {
+      /* 无 scripting 权限或受限页面：描述留空即可 */
+    }
+    const res = await apiCreateBookmark(url, state.tab.title || url, state.settings, description);
     if (res.ok) {
       toast('已收藏 ✓', 'ok');
       els.saveBtn.textContent = '已收藏 ✓';

@@ -29,19 +29,23 @@ type fakePan struct {
 	mu          sync.Mutex
 	dirs        map[string]bool
 	files       map[string][]byte
+	mtimes      map[string]int64
+	seq         int64
+	dlByPath    map[string]int // method=download 次数按路径（对账跳过下载的断言用）
 	parts       map[string]map[int][]byte
 	srv         *httptest.Server
 	onFileWrite func(path string) // 文件写入后的回调（测试用）
 }
 
 func newFakePan(t *testing.T) *fakePan {
-	f := &fakePan{dirs: map[string]bool{"/": true}, files: map[string][]byte{}, parts: map[string]map[int][]byte{}}
+	f := &fakePan{dirs: map[string]bool{"/": true}, files: map[string][]byte{}, mtimes: map[string]int64{}, dlByPath: map[string]int{}, parts: map[string]map[int][]byte{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/rest/2.0/xpan/file", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("method") {
 		case "download":
 			p := r.URL.Query().Get("path")
 			f.mu.Lock()
+			f.dlByPath[p]++
 			_, ok := f.files[p]
 			f.mu.Unlock()
 			if !ok {
@@ -49,6 +53,32 @@ func newFakePan(t *testing.T) *fakePan {
 				return
 			}
 			fmt.Fprintf(w, `{"errno":0,"dlink":"%s/dlink?path=%s"}`, f.srv.URL, url.QueryEscape(p))
+		case "list":
+			f.mu.Lock()
+			dir := r.URL.Query().Get("dir")
+			type listItem struct {
+				FsID   int64  `json:"fs_id"`
+				Path   string `json:"path"`
+				Server string `json:"server_filename"`
+				Size   int64  `json:"size"`
+				IsDir  int    `json:"isdir"`
+				Mtime  int64  `json:"server_mtime"`
+			}
+			var list []listItem
+			for p := range f.dirs {
+				if p != "/" && path.Dir(p) == dir {
+					list = append(list, listItem{Path: p, Server: path.Base(p), IsDir: 1})
+				}
+			}
+			for p, data := range f.files {
+				if path.Dir(p) == dir {
+					list = append(list, listItem{Path: p, Server: path.Base(p), Size: int64(len(data)), Mtime: f.mtimes[p]})
+				}
+			}
+			f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(struct {
+				List []listItem `json:"list"`
+			}{list})
 		case "create":
 			_ = r.ParseForm()
 			f.mu.Lock()
@@ -64,6 +94,8 @@ func newFakePan(t *testing.T) *fakePan {
 				buf = append(buf, f.parts[id][seq]...)
 			}
 			f.files[r.Form.Get("path")] = buf
+			f.seq++
+			f.mtimes[r.Form.Get("path")] = 1700000000 + f.seq
 			delete(f.parts, id)
 			hook := f.onFileWrite
 			written := r.Form.Get("path")
@@ -121,7 +153,11 @@ func (f *fakePan) put(p string, data []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.files[p] = data
+	f.seq++
+	f.mtimes[p] = 1700000000 + f.seq
 }
+
+func (f *fakePan) dlCount(p string) int { f.mu.Lock(); defer f.mu.Unlock(); return f.dlByPath[p] }
 
 func (f *fakePan) get(p string) []byte {
 	f.mu.Lock()
@@ -492,6 +528,94 @@ func TestPullMissingRemoteMarksDirty(t *testing.T) {
 	}
 	if len(h.pan.get(testRoot+"/bookmarks.json")) == 0 {
 		t.Fatal("本地数据没有重新上传")
+	}
+}
+
+// 推送成功后应记录远端 bookmarks.json 的 size+mtime。
+func TestPushRecordsRemoteMeta(t *testing.T) {
+	h := setup(t)
+	h.addBookmark(t, "b1", "https://meta.example.com")
+	if err := h.engine.Push(context.Background(), h.uid); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	st, err := h.st.GetSyncState(context.Background(), h.uid)
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	raw := h.pan.get(testRoot + "/bookmarks.json")
+	if st.RemoteSize != int64(len(raw)) || st.RemoteMtime <= 0 {
+		t.Fatalf("推送后未记录远端元信息: size=%d mtime=%d want size=%d", st.RemoteSize, st.RemoteMtime, len(raw))
+	}
+}
+
+// 对账：远端文件未变化（size+mtime 一致）时跳过下载，只做 restoreExtras。
+func TestReconcileSkipsDownloadWhenRemoteUnchanged(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	h.addBookmark(t, "b1", "https://skip.example.com")
+	if err := h.engine.Push(ctx, h.uid); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	bm := testRoot + "/bookmarks.json"
+	before := h.pan.dlCount(bm)
+	if err := h.engine.Reconcile(ctx, h.uid); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if h.pan.dlCount(bm) != before {
+		t.Fatalf("远端未变化时对账不应下载: before=%d after=%d", before, h.pan.dlCount(bm))
+	}
+	all, _ := h.st.AllBookmarks(ctx, h.uid)
+	if len(all) != 1 || all[0].ID != "b1" {
+		t.Fatalf("跳过下载改变了本地数据: %+v", all)
+	}
+	// 远端被更新（size+mtime 变化）后必须重新下载并应用
+	h.pan.put(testRoot+"/bookmarks.json", []byte(`{"revision":2,"bookmarks":[{"id":"r2","url":"https://r2.example.com","title":"r2"}]}`))
+	if err := h.engine.Reconcile(ctx, h.uid); err != nil {
+		t.Fatalf("reconcile2: %v", err)
+	}
+	if h.pan.dlCount(bm) != before+1 {
+		t.Fatalf("远端变化后应恰好下载一次: got=%d want=%d", h.pan.dlCount(bm), before+1)
+	}
+	all, _ = h.st.AllBookmarks(ctx, h.uid)
+	if len(all) != 1 || all[0].ID != "r2" {
+		t.Fatalf("远端更新未应用: %+v", all)
+	}
+}
+
+// 对账：本地有未推送改动且远端未变化时，不下载直接推送。
+func TestReconcileDirtySkipsPullAndPushes(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	h.addBookmark(t, "b1", "https://d1.example.com")
+	if err := h.engine.Push(ctx, h.uid); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	h.addBookmark(t, "b2", "https://d2.example.com")
+	if err := h.st.MarkDirty(ctx, h.uid); err != nil {
+		t.Fatalf("dirty: %v", err)
+	}
+	bm := testRoot + "/bookmarks.json"
+	before := h.pan.dlCount(bm)
+	if err := h.engine.Reconcile(ctx, h.uid); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if h.pan.dlCount(bm) != before {
+		t.Fatalf("脏本地且远端未变化时对账不应下载: before=%d after=%d", before, h.pan.dlCount(bm))
+	}
+	st, _ := h.st.GetSyncState(ctx, h.uid)
+	if st.Dirty {
+		t.Fatal("对账没有把本地改动推上去")
+	}
+	var p struct {
+		Bookmarks []struct {
+			ID string `json:"id"`
+		} `json:"bookmarks"`
+	}
+	if err := json.Unmarshal(h.pan.get(testRoot+"/bookmarks.json"), &p); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(p.Bookmarks) != 2 {
+		t.Fatalf("推送内容不完整: %+v", p)
 	}
 }
 

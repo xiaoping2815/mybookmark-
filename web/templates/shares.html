@@ -1,0 +1,104 @@
+{{define "title"}}{{if eq .Mode "withme"}}分享给我{{else}}我的分享{{end}} · 我的书签{{end}}
+
+{{define "content"}}
+<header class="topbar">
+  <div class="crumb">
+    <a href="/">全部书签</a><span class="sep">/</span>
+    {{if eq .Mode "withme"}}<b>分享给我</b>{{else}}<b>我的分享</b>{{end}}
+  </div>
+  <div class="topbar-acts">
+    <a class="btn" href="/shares">我的分享</a>
+    <a class="btn" href="/shares/with-me">分享给我</a>
+  </div>
+</header>
+
+<div class="content">
+  {{with .Flash}}<div class="flash" role="status">{{.}}</div>{{end}}
+
+  {{if ne .Mode "withme"}}
+  <section class="card panel">
+    <div class="panel-hd"><h3>新建分享</h3><span class="muted">默认生成随机密码；剪贴板内容不支持分享</span></div>
+    <form method="post" action="/shares/create" class="share-create">
+      <div class="fld">
+        <label class="lb">类型</label>
+        <select class="ipt" id="share-kind" name="kind">
+          <option value="tag">标签（动态：含该标签的全部书签）</option>
+          <option value="file">网盘资源（全部文件里的文件/文件夹）</option>
+        </select>
+      </div>
+      <div class="fld" id="share-tag-fld">
+        <label class="lb" for="share-tag">标签</label>
+        <select class="ipt" id="share-tag" name="tag_name">
+          {{range .Tags}}<option value="{{.}}">{{.}}</option>{{end}}
+        </select>
+      </div>
+      <div class="fld" id="share-file-fld" hidden>
+        <label class="lb" for="share-file">网盘路径</label>
+        <input class="ipt" id="share-file" name="file_ref" placeholder="/网盘全部文件/某文件夹" autocomplete="off">
+        <span class="muted">可从网盘页每个文件夹的「管理 → 分享」一键带入</span>
+      </div>
+      <button class="btn btn-p" type="submit">创建分享</button>
+    </form>
+  </section>
+
+  <section class="card panel">
+    <div class="panel-hd"><h3>我的分享</h3><span class="muted">{{len .Shares}} 个</span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>类型</th><th>内容</th><th>链接 / 密码</th><th>打开</th><th>接收</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+        {{range .Shares}}
+        <tr>
+          <td>{{if eq .Kind "tag"}}🏷 标签{{else}}📁 网盘{{end}}</td>
+          <td class="f-name">
+            {{if eq .Kind "tag"}}
+              <span>#{{.Ref}}</span>
+            {{else}}
+              <span>{{.Ref}}</span> <a class="btn btn-sm" href="{{.FileLink}}">查看</a>
+            {{end}}
+          </td>
+          <td>
+            <input class="ipt inp-sm" readonly value="{{.URL}}" onclick="this.select()">
+            <input class="ipt inp-sm" readonly value="{{.Password}}" onclick="this.select()" aria-label="分享密码">
+          </td>
+          <td>{{.OpenCount}}</td>
+          <td>{{.Recipients}}</td>
+          <td>{{if .Enabled}}<span class="tag-tx">启用</span>{{else}}<span class="muted">停用</span>{{end}}</td>
+          <td>
+            <form method="post" action="/shares/{{.ID}}/toggle" class="inline-form"><button class="btn btn-sm" type="submit">{{if .Enabled}}停用{{else}}启用{{end}}</button></form>
+            <form method="post" action="/shares/{{.ID}}/resetpw" class="inline-form"><button class="btn btn-sm" type="submit">重置密码</button></form>
+            <form method="post" action="/shares/{{.ID}}/delete" class="inline-form" data-confirm="确定删除该分享？接收方将无法再访问。"><button class="btn btn-sm btn-danger" type="submit">删除</button></form>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="7" class="muted">还没有分享。上面选择标签或网盘路径创建一个。</td></tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{else}}
+  <section class="card panel">
+    <div class="panel-hd"><h3>分享给我</h3><span class="muted">凭密码打开过的分享会出现在这里</span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>分享者</th><th>类型</th><th>内容</th><th>接收时间</th><th></th></tr></thead>
+        <tbody>
+        {{range .Received}}
+        <tr>
+          <td>{{.OwnerName}}</td>
+          <td>{{if eq .Kind "tag"}}🏷 标签{{else}}📁 网盘{{end}}</td>
+          <td>{{if eq .Kind "tag"}}#{{.Ref}}{{else}}{{.Ref}}{{end}}</td>
+          <td>{{.OpenedHuman}}</td>
+          <td>{{if .Enabled}}<a class="btn btn-sm" href="/s/{{.Slug}}">打开</a>{{else}}<span class="muted">已停用</span>{{end}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="5" class="muted">还没有收到的分享。别人把分享链接和密码发给你，打开后就会出现在这里。</td></tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{end}}
+</div>
+{{end}}

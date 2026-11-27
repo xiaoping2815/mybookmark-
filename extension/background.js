@@ -71,7 +71,7 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
 
 // ---------------------------------------------------------------- 收藏
 
-async function bookmarkPage(url, title) {
+async function bookmarkPage(url, title, tab) {
   if (!url || !/^https?:\/\//i.test(String(url))) {
     await notify('无法收藏', '只能收藏 http/https 页面');
     return { ok: false, error: '不支持的页面地址' };
@@ -81,7 +81,24 @@ async function bookmarkPage(url, title) {
     await notify('未配置 API Token', '请打开扩展设置填入 API Token 后再收藏');
     return { ok: false, error: '未配置 API Token' };
   }
-  const res = await apiCreateBookmark(url, title || url, settings);
+  // 浏览器本地抓取描述：读当前已打开标签页的 meta 描述，不发网络请求
+  let description = '';
+  try {
+    if (chrome.scripting && tab && tab.id) {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: function () {
+          const m = document.querySelector('meta[property="og:description"]') ||
+                    document.querySelector('meta[name="description"]');
+          return m && m.content ? m.content.trim() : '';
+        },
+      });
+      if (results && results[0] && results[0].result) { description = results[0].result; }
+    }
+  } catch (err) {
+    /* 受限页面无权限：描述留空 */
+  }
+  const res = await apiCreateBookmark(url, title || url, settings, description);
   if (res.ok) {
     await flashBadge('✓', '#52c41a');
     await notify('已收藏', title || url);
@@ -102,7 +119,7 @@ chrome.contextMenus.onClicked.addListener(function (info, tab) {
   if (info.menuItemId !== MENU_ID) return;
   const url = info.linkUrl || info.pageUrl || (tab && tab.url) || '';
   const title = tab && tab.url === url ? tab.title || '' : '';
-  bookmarkPage(url, title);
+  bookmarkPage(url, title, tab);
 });
 
 chrome.commands.onCommand.addListener(function (command) {
@@ -114,7 +131,7 @@ chrome.commands.onCommand.addListener(function (command) {
       if (!tab) {
         return notify('收藏失败', '未找到当前标签页');
       }
-      return bookmarkPage(tab.url || tab.pendingUrl || '', tab.title || '');
+      return bookmarkPage(tab.url || tab.pendingUrl || '', tab.title || '', tab);
     })
     .catch(function (err) {
       console.warn('[bookmark] quick bookmark failed', err);
@@ -429,6 +446,33 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       return respondWith(runHistorySync({ manual: true }), sendResponse);
     case 'bookmark-page':
       return respondWith(bookmarkPage(message.url, message.title), sendResponse);
+    case 'connect': {
+      // 防伪：只接受来自插件声明的服务域名的页面（经 sitesync.js 转发）
+      const base = String(message.baseUrl || '');
+      const tok = String(message.token || '');
+      let pageOrigin = '';
+      try { pageOrigin = new URL(sender && sender.url ? sender.url : '').origin; } catch (e) { pageOrigin = ''; }
+      let baseOrigin = '';
+      try { baseOrigin = new URL(base).origin; } catch (e) { baseOrigin = ''; }
+      if (!baseOrigin || !tok.startsWith('bmt_') || pageOrigin !== baseOrigin) {
+        return respondWith(Promise.resolve({ ok: false, error: '来源或参数无效' }), sendResponse);
+      }
+      return respondWith((async function () {
+        // 先用该 Token 调真实 API 校验：无登录/无效凭据一律不落地
+        const check = await apiRequest('/api/v1/sync/status', {
+          settings: { baseUrl: base, token: tok },
+          method: 'GET',
+          timeoutMs: 8000,
+        });
+        if (!check.ok) {
+          return { ok: false, error: check.unauthorized ? 'Token 无效或已过期' : ('校验失败：' + (check.error || ('HTTP ' + check.status))) };
+        }
+        const cur = await getSettings();
+        await saveSettings({ baseUrl: base, token: tok, historySync: cur.historySync });
+        await syncAlarmEnabled();
+        return { ok: true };
+      })(), sendResponse);
+    }
     case 'get-status':
       return respondWith(buildStatus(), sendResponse);
     case 'settings-changed':

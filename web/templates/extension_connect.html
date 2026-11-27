@@ -1,0 +1,50 @@
+{{/* 一键连接页：无 layout，独立渲染；只在本站域名下由 sitesync.js 转发给插件 */}}
+{{define "content"}}
+<div class="auth">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="mark">书</span>
+      <span class="brand-tx"><b>我的书签</b><small>连接浏览器插件</small></span>
+    </div>
+    <h1 class="auth-title">连接浏览器插件</h1>
+    <p class="auth-sub" id="conn-status">正在连接浏览器插件…</p>
+    <p class="auth-note">若 10 秒后仍无响应：说明插件未安装或为旧版本，请先在书签页右上角「浏览器插件」菜单下载安装（或重新加载扩展目录以更新），再回到本页点重试。</p>
+    <p class="auth-legal"><a href="/" target="_blank">打开书签页</a></p>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var payload = { __bmConnect: { baseUrl: {{.BaseURL}}, token: {{.Token}} } };
+  function onResult(res) {
+    var el = document.getElementById('conn-status');
+    if (res && res.ok) {
+      el.textContent = '✓ 已连接。插件可以直接收藏了，此页可以关闭。';
+      el.style.color = '#52c41a';
+    } else {
+      el.textContent = '✗ 连接失败：' + ((res && res.error) || '未检测到插件。请先安装或更新插件。');
+      el.style.color = '#ff4d4f';
+    }
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin) return;
+    if (e.data && e.data.__bmConnectResult) { onResult(e.data.__bmConnectResult); }
+  });
+  function send() {
+    try { window.postMessage(payload, location.origin); } catch (err) {}
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    var st = document.getElementById('conn-status').textContent;
+    if (st.indexOf('✓') === 0 || st.indexOf('✗') === 0 || tries > 10) {
+      clearInterval(timer);
+      if (st.indexOf('正在') === 0) { onResult(null); }
+      return;
+    }
+    send();
+  }, 800);
+  send();
+})();
+</script>
+{{end}}

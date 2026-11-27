@@ -2,7 +2,10 @@
 package web
 
 import (
+	"compress/gzip"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -24,14 +27,15 @@ import (
 
 // Server 汇集 HTTP 处理所需依赖。
 type Server struct {
-	cfg    *config.Config
-	st     *store.Store
-	auth   *auth.Service
-	sync   *syncer.Engine
-	pan    *pan.Client
-	log    *slog.Logger
-	tmpl   map[string]*template.Template
-	tmpDir string
+	cfg     *config.Config
+	st      *store.Store
+	auth    *auth.Service
+	sync    *syncer.Engine
+	pan     *pan.Client
+	log     *slog.Logger
+	tmpl    map[string]*template.Template
+	tmpDir  string
+	staticV string // embed 静态资源内容短哈希，模板引用的版本参数
 
 	mu       sync.Mutex
 	inflight map[int64]int // 每用户进行中的大文件上传数
@@ -48,19 +52,35 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 		tmpDir:   path.Join(cfg.Data.Dir, "tmp"),
 		inflight: map[int64]int{},
 	}
-	pages := []string{"login", "list", "files", "clipboard", "tools", "settings", "privacy", "terms"}
+	s.staticV = staticVersion()
+	funcs := template.FuncMap{"staticV": func() string { return s.staticV }}
+	pages := []string{"login", "list", "files", "clipboard", "tools", "settings", "privacy", "terms", "extension_connect", "shares", "share"}
 	for _, p := range pages {
 		pattern := []string{"templates/" + p + ".html"}
-		if p != "login" {
+		if p != "login" && p != "extension_connect" && p != "share" {
 			pattern = append([]string{"templates/layout.html"}, pattern...)
 		}
-		t, err := template.ParseFS(webui.FS, pattern...)
+		t, err := template.New(p).Funcs(funcs).ParseFS(webui.FS, pattern...)
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", p, err)
 		}
 		s.tmpl[p] = t
 	}
 	return s, nil
+}
+
+// staticVersion 计算 embed 静态资源（app.css+app.js）的内容短哈希。
+// 资源一变哈希就变，URL 随之变化，public,max-age=86400 的长缓存不会拿旧文件。
+func staticVersion() string {
+	h := sha1.New()
+	for _, name := range []string{"static/app.css", "static/app.js"} {
+		b, err := webui.FS.ReadFile(name)
+		if err != nil {
+			return "dev"
+		}
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
 // Router 注册全部路由（Go 1.22+ 方法模式）。
@@ -79,6 +99,21 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("GET /login/baidu", s.handleLoginStart)
 	mux.HandleFunc("POST /login/consent", s.handleLoginConsent)
 	mux.HandleFunc("GET /oauth/callback", s.handleOAuthCallback)
+
+	// 浏览器扩展：下载包（免登录）与一键连接页
+	mux.HandleFunc("GET /extension/download/{browser}", s.handleExtensionDownload)
+	mux.HandleFunc("GET /extension/connect", s.requireUser(s.handleExtensionConnect))
+
+	// 分享：标签 / 网盘资源（剪贴板不支持分享）
+	mux.HandleFunc("GET /shares", s.requireUser(s.handleSharesPage))
+	mux.HandleFunc("GET /shares/with-me", s.requireUser(func(w http.ResponseWriter, r *http.Request, _ int64) {
+		http.Redirect(w, r, "/shares?view=withme", http.StatusFound)
+	}))
+	mux.HandleFunc("POST /shares/create", s.requireUser(s.handleShareCreate))
+	mux.HandleFunc("POST /shares/{id}/{action}", s.requireUser(s.handleShareAction))
+	mux.HandleFunc("GET /s/{slug}", s.requireUser(s.handleShareView))
+	mux.HandleFunc("POST /s/{slug}", s.requireUser(s.handleShareView))
+	mux.HandleFunc("GET /s/{slug}/download", s.requireUser(s.handleShareDownload))
 	mux.HandleFunc("POST /logout", s.requireUser(s.handleLogout))
 
 	// 页面
@@ -117,6 +152,8 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("GET /api/v1/bookmarks", s.apiUser(s.apiListBookmarks))
 	mux.HandleFunc("POST /api/v1/bookmarks", s.apiUser(s.apiCreateBookmark))
 	mux.HandleFunc("GET /api/v1/bookmarks/{id}", s.apiUser(s.apiGetBookmark))
+	mux.HandleFunc("PATCH /api/v1/bookmarks/{id}", s.apiUser(s.apiUpdateBookmarkMeta))
+	mux.HandleFunc("POST /api/v1/metadata", s.apiUser(s.apiMetadata))
 	mux.HandleFunc("DELETE /api/v1/bookmarks/{id}", s.apiUser(s.apiDeleteBookmark))
 	mux.HandleFunc("GET /api/v1/folders", s.apiUser(s.apiListFolders))
 	mux.HandleFunc("POST /api/v1/folders", s.apiUser(s.apiCreateFolder))
@@ -137,7 +174,7 @@ func (s *Server) Router() http.Handler {
 	return s.withCommon(mux)
 }
 
-// withCommon 添加日志、恢复与安全响应头。
+// withCommon 添加日志、恢复、安全响应头与 gzip 协商。
 func (s *Server) withCommon(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -154,12 +191,75 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// 前面通常有 CDN/反代：动态内容禁止缓存，静态资源允许短缓存。
 		if strings.HasPrefix(r.URL.Path, "/static/") {
-			h.Set("Cache-Control", "public, max-age=3600")
+			h.Set("Cache-Control", "public, max-age=86400")
 		} else {
 			h.Set("Cache-Control", "no-store")
 		}
-		next.ServeHTTP(w, r)
+		s.gzipHandler(next).ServeHTTP(w, r)
 	})
+}
+
+// gzipHandler 对客户端声明支持 gzip 的请求做响应压缩。
+// 只压 text/html 与 application/json：/files/download 的二进制流、/static/ 的 css/js、
+// 302 等重定向一律不压缩（避免下载损坏与缓冲整个响应）。
+func (s *Server) gzipHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Add("Vary", "Accept-Encoding")
+		g := &gzipResponseWriter{ResponseWriter: w}
+		defer func() {
+			if g.gz != nil {
+				_ = g.gz.Close()
+			}
+		}()
+		next.ServeHTTP(g, r)
+	})
+}
+
+// gzipResponseWriter 在第一次 WriteHeader 时按状态码与 Content-Type 决定是否真正压缩。
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz    *gzip.Writer
+	wrote bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(status int) {
+	if g.wrote {
+		return
+	}
+	g.wrote = true
+	if status < 300 {
+		ct := g.Header().Get("Content-Type")
+		if strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/json") {
+			g.Header().Del("Content-Length")
+			g.Header().Set("Content-Encoding", "gzip")
+			g.gz = gzip.NewWriter(g.ResponseWriter)
+		}
+	}
+	g.ResponseWriter.WriteHeader(status)
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wrote {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.gz != nil {
+		return g.gz.Write(p)
+	}
+	return g.ResponseWriter.Write(p)
+}
+
+// Flush 透传 Flusher（分块输出及时到达；gzip 时先刷 gzip 缓冲）。
+func (g *gzipResponseWriter) Flush() {
+	if g.gz != nil {
+		_ = g.gz.Flush()
+	}
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 type ctxKey string
@@ -236,7 +336,7 @@ func (s *Server) renderFragment(w http.ResponseWriter, page string, data any) {
 	}
 	_, _ = io.WriteString(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">`+
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`+
-		`<title>登录 · 我的书签</title><link rel="stylesheet" href="/static/app.css"></head><body>`+
+		`<title>登录 · 我的书签</title><link rel="stylesheet" href="/static/app.css?v=`+s.staticV+`"></head><body>`+
 		buf.String()+`</body></html>`)
 }
 

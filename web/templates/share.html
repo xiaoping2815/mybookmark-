@@ -1,0 +1,60 @@
+{{define "title"}}分享 · 我的书签{{end}}
+
+{{define "content"}}
+<div class="auth">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="mark">书</span>
+      <span class="brand-tx"><b>我的书签</b><small>查看分享</small></span>
+    </div>
+
+    {{if .NeedPw}}
+    <h1 class="auth-title">查看分享</h1>
+    <p class="auth-sub">请输入分享密码（接收方需已登录本站）</p>
+    {{with .Flash}}<div class="alert alert-err" role="alert">⚠ {{.}}</div>{{end}}
+    <form method="post" action="/s/{{.Slug}}">
+      <input class="ipt btn-block" name="pw" type="text" required placeholder="分享密码" autocomplete="off">
+      <button class="btn btn-p btn-block btn-lg" type="submit" style="margin-top:12px">打开分享</button>
+    </form>
+    {{else if eq .Kind "tag"}}
+    <h1 class="auth-title">#{{.Ref}}</h1>
+    <p class="auth-sub">{{.OwnerName}} 分享的标签 · 共 {{len .Items}} 条书签</p>
+    <div class="share-list">
+      {{range .Items}}
+      <div class="share-item">
+        <a href="{{.URL}}" target="_blank" rel="noopener"><b>{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}</b></a>
+        {{with .Description}}<p class="muted">{{.}}</p>{{end}}
+        <span class="muted share-url">{{.URL}}</span>
+      </div>
+      {{else}}
+      <p class="muted">该标签下暂无书签。</p>
+      {{end}}
+    </div>
+    {{else}}
+    <h1 class="auth-title">📁 {{if .Sub}}{{.Sub}}{{else}}{{.Ref}}{{end}}</h1>
+    <p class="auth-sub">{{.OwnerName}} 分享的网盘资源</p>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>名称</th><th>大小</th><th>修改时间</th><th></th></tr></thead>
+        <tbody>
+        {{if .Sub}}<tr><td class="f-name" colspan="3"><a href="/s/{{.Slug}}">↩ 上一级</a></td></tr>{{end}}
+        {{range .Files}}
+        <tr>
+          <td class="f-name">
+            {{if .IsDir}}<span>📁</span><a href="/s/{{$.Slug}}?sub={{.RelPath}}">{{.Name}}</a>
+            {{else}}<span>📄</span><span>{{.Name}}</span>{{end}}
+          </td>
+          <td>{{if .IsDir}}—{{else}}{{.SizeHuman}}{{end}}</td>
+          <td>{{.Modified}}</td>
+          <td>{{if not .IsDir}}<a class="btn btn-sm" href="/s/{{$.Slug}}/download?path={{.RelPath}}">下载</a>{{end}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="4" class="muted">空目录。</td></tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}

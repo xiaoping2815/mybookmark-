@@ -133,6 +133,15 @@
   </form>
 
   <div class="topbar-acts">
+    <details class="ext-dl">
+      <summary class="btn" title="浏览器插件：下载 / 一键连接">🧩 浏览器插件</summary>
+      <div class="ext-dl-panel">
+        <a class="btn btn-p" href="/extension/download/chrome" download>⬇ 下载 Chrome 插件</a>
+        <a class="btn btn-p" href="/extension/download/firefox" download>⬇ 下载 Firefox 插件</a>
+        <a class="btn" href="/extension/connect" target="_blank" rel="noopener">🔗 一键连接已安装的插件</a>
+        <p class="muted ext-dl-note">安装：下载解压 → 浏览器「扩展程序」页开启开发者模式 → 加载已解压的扩展程序 → 选择解压目录（更新版本时同样重新加载）。装好后点「一键连接」免 Token 直接登录；右键菜单 / Ctrl+Shift+E / 插件弹窗均可一键收藏。</p>
+      </div>
+    </details>
     <form class="inline-form" method="post" action="/import" enctype="multipart/form-data">
       <label class="btn" title="导入 Netscape HTML 书签">导入<input type="file" name="file" accept=".html,.htm,application/json,text/html" hidden data-import-file></label>
     </form>
@@ -209,7 +218,7 @@
       <input class="ipt" id="bm-url" name="url" type="text" required placeholder="https://example.com/" inputmode="url" autocomplete="off">
     </div>
     <div class="fld">
-      <label class="lb" for="bm-title">标题 <i>留空自动抓取网页标题</i></label>
+      <label class="lb" for="bm-title">标题 <i>留空则保存后自动抓取标题与描述</i></label>
       <input class="ipt" id="bm-title" name="title" type="text" placeholder="可留空" autocomplete="off">
     </div>
     <div class="fld">
