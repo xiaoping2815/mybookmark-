@@ -318,15 +318,43 @@
         <h2>历史同步</h2>
         <label class="switch-row" for="historySync">
           <input id="historySync" type="checkbox" />
-          <span>启用每 5 分钟自动同步浏览历史</span>
+          <span>启用每 5 分钟自动同步（历史 + 云端书签）</span>
         </label>
         <div class="help">
-          只上报 http/https 页面；单次上报 ≤ 500 条；游标仅在服务端返回 2xx 后推进，失败保留游标并指数退避。
-          首次同步默认只回溯最近 7 天。
+          这里只控制扩展是否自动同步；能否同步浏览历史由服务端「网页设置页」的开关决定（关闭时即使勾选也不上报、不导入历史，书签照常同步）。
+          只上报 http/https 页面；单次上报 ≤ 500 条；游标仅在服务端返回 2xx 后推进，失败保留游标并指数退避。首次同步默认只回溯最近 7 天。
         </div>
         <div class="sync-box">
           <div id="syncInfo">同步状态加载中…</div>
           <button id="resetBtn" class="btn danger" type="button">重置同步游标</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>跨端同步（云端 → 本地）</h2>
+        <div id="cloudWarn" class="status warn hidden"></div>
+        <div class="sync-box">
+          <div id="cloudInfo">云端状态加载中…</div>
+          <button id="cloudSyncBtn" class="btn primary" type="button">立即同步</button>
+        </div>
+        <div class="field" style="margin-top: 16px">
+          <label for="deviceId">设备 ID</label>
+          <div class="token-row">
+            <input id="deviceId" class="input" type="text" readonly spellcheck="false" placeholder="首次同步后生成" />
+            <button id="copyDeviceId" class="btn" type="button">复制</button>
+          </div>
+          <div class="help">
+            首次同步时生成 UUID 并保存在 <code>chrome.storage.local</code>；服务端按它分别记录每台设备的历史/书签游标。
+          </div>
+        </div>
+        <div class="help" style="margin-top: 10px">
+          每次同步会先读取云端「历史同步」开关：关闭时既不上报本地历史、也不导入云端历史（书签同步照常进行）。
+          云端书签会写回「其他书签」下的「我的书签（云同步）」文件夹，并按文件夹路径建多级目录；已存在的同 URL 书签不会重复创建，
+          云端删除的书签会同步删除本地对应节点（只动本扩展创建的节点）。
+        </div>
+        <div class="help">
+          Chrome 的 history API 不支持自定义访问时间，导入条目会显示为导入时刻；Firefox 会保留云端原始访问时间。
+          同一 URL 在本地只导入一次。
         </div>
       </section>
 
@@ -355,7 +383,7 @@
         </ul>
       </section>
 
-      <footer class="ft">Bookmark 扩展 v1.0.0</footer>
+      <footer class="ft">Bookmark 扩展 v1.1.0</footer>
     </div>
     <script src="common.js"></script>
     <script src="options.js"></script>

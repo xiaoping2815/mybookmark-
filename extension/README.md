@@ -1,20 +1,20 @@
 # Bookmark 浏览器扩展（Chrome MV3）
 
-把浏览历史增量同步到自建书签服务，并在任意页面一键收藏当前页。纯原生 JS/HTML/CSS，无构建步骤、无框架、无 CDN，所有逻辑随扩展打包（无远程代码、无 eval）。
+把浏览历史与书签跨设备同步到自建书签服务，并在任意页面一键收藏当前页。纯原生 JS/HTML/CSS，无构建步骤、无框架、无 CDN，所有逻辑随扩展打包（无远程代码、无 eval）。
 
 - 默认服务地址：`https://bookmark.example.com`
-- 运行环境：Chrome / Edge 109+（MV3 service worker）
-- 权限清单：`history` `storage` `alarms` `contextMenus` `notifications` `activeTab`
+- 运行环境：Chrome / Edge 109+（MV3 service worker）；Firefox 走同一份代码，写入历史时可保留原始访问时间
+- 权限清单：`history` `bookmarks` `storage` `alarms` `contextMenus` `notifications` `activeTab`
 
 ## 文件清单
 
 | 文件 | 说明 |
 |---|---|
 | `manifest.json` | MV3 清单：权限、service worker、popup、options、快捷键 |
-| `background.js` | service worker：5 分钟历史同步、右键菜单、快捷键、徽标/通知 |
-| `common.js` | 三端共享：设置读写、`Bearer` 请求封装、响应容错、展示辅助 |
-| `popup.html` / `popup.js` | 弹窗：连接状态、当前页收藏、书签搜索、手动同步 |
-| `options.html` / `options.js` | 设置页：服务地址、API Token、历史同步开关、测试连接、域名授权 |
+| `background.js` | service worker：5 分钟双向同步（上报历史 + 写回云端历史/书签）、右键菜单、快捷键、徽标/通知 |
+| `common.js` | 三端共享：设置读写、deviceId、`Bearer` 请求封装、同步 API、响应容错、展示辅助 |
+| `popup.html` / `popup.js` | 弹窗：连接状态、当前页收藏、书签搜索、手动同步、云端历史开关提示 |
+| `options.html` / `options.js` | 设置页：服务地址、API Token、自动同步开关、跨端同步状态/设备 ID、测试连接、域名授权 |
 | `icons/icon128.png` | 128×128 PNG 图标（蓝色圆角底 + 白色书签，程序化生成并校验） |
 
 ## 安装（开发者模式）
@@ -76,6 +76,18 @@
 - **失败退避**：普通错误按 1、2、4… 分钟指数退避（上限 30 分钟，带 ±15% 抖动）；401 固定 5 分钟后再试，并在弹窗/设置页提示重新填 Token。退避期间自动同步直接跳过，手动「同步历史」不受退避限制（用户显式点击即执行）。
 - **首次同步**默认只回溯最近 **7 天**，避免把多年历史一次性灌进服务端；设置页「重置同步游标」会清空游标与状态，下次从 7 天前重新开始（服务端去重兜底）。
 
+### 跨端同步（云端 → 本地）
+
+★ 同步是**双向**的：同一次 alarm（5 分钟）里，先把本地新历史增量上报，再把其他设备写入云端的增量拉回来写进浏览器。
+
+1. **先取状态**：`GET /api/v1/sync/state?deviceId=&name=&platform=`。deviceId 是首次同步时生成的 UUID v4，存在 `chrome.storage.local.deviceId`，之后固定复用；服务端据此分别记录每台设备的历史/书签游标。
+2. **服务端开关是权威**：响应里的 `historyEnabled=false` 时**既不上报也不导入**浏览历史（手动同步也不绕过），设置页与弹窗显示「历史同步未开启，请到网页设置页开启」。书签同步不受该开关影响。设置页的本地开关只表示「是否自动同步」。
+3. **拉增量**：`POST /api/v1/sync/delta`，body `{deviceId, histSince, bmSince}`，返回 `history[]`、`bookmarks[]`、`nextHist`、`nextBm`。
+4. **历史写回**：对 `history[]` 逐条 `chrome.history.search({text: url, startTime: 0, maxResults: 5})` 精确比对（`text` 是模糊匹配，必须比较 `url` 原文；`startTime: 0` 才不会漏掉 24 小时以前的记录），本地没有才 `chrome.history.addUrl`。Chrome 的 addUrl 只接受 `{url}`，Firefox 额外传 `{url, title, visitTime}` 保留原始访问时间。同一 URL 只导一次（本地比对 + `historyImportIndex` 映射表）。
+5. **书签写回**：在「其他书签」下确保文件夹「我的书签（云同步）」（优先按 `folderType === 'other'` 识别，WebKit/Firefox 的 unfiled 与本地化标题兜底），按 `folderPath` 建多级目录；每条云端书签用 `bookmarkMap[serverId] = {id}` 记录 chrome 节点 id。已存在（映射命中或本地同 URL）跳过，云端已删除的把本地对应节点删掉（只删本扩展创建的节点，不动用户原有书签）。
+6. **防回环**：写回期间置 `importing` 标志；另外 Chrome 的 addUrl 会把访问时间改成导入时刻，这类记录会被「导入后 10 分钟内的同 URL 访问」过滤掉，避免 导入 → 上报 → 其他设备导入 的无限回声。
+7. **回写游标**：导入完成后 `POST /api/v1/sync/ack` 推进 `histCursor/bmCursor`；历史关闭时 `histCursor` 原地不动。单轮历史导入上限 500 条，超限时游标只推进到已处理位置，剩余下一轮继续。
+
 ### 快捷收藏
 
 - 右键菜单「收藏到我的书签」：页面、链接、选中文本上均可右键；链接优先用 `linkUrl`。
@@ -88,12 +100,13 @@
 - 顶部连接状态：未配置 Token / 已连接（附 `/health` 返回的 status 与 version）/ Token 无效 / 服务异常 / 连接失败。
 - 当前页标题与 URL，「收藏」按钮（非 http/https 页禁用）。
 - 搜索框（300ms 防抖）→ `GET /api/v1/bookmarks?q=&page=1&page_size=10`，展示前 10 条，点击在新标签页打开、`Enter` 也可打开，带页面时长的条目显示 ★。
-- 底部「同步历史」手动触发一次后台同步，返回本次上报条数；旁边显示上次同步结果与游标时间。
+- 底部「同步历史」手动触发一次完整同步（上报 + 拉取写回），返回本次上报/导入条数；旁边显示上次同步结果与游标时间，云端历史开关关闭时提示去网页设置页开启。
 
 ### 设置页（options）
 
-- 服务地址、API Token（可显示/隐藏）、历史同步开关、保存、测试连接。
-- 同步状态（上次成功/失败、条数、错误、游标、退避时间）与「重置同步游标」。
+- 服务地址、API Token（可显示/隐藏）、自动同步开关、保存、测试连接。
+- 同步状态（上次成功/失败、上报条数、导入条数、错误、提示、游标、退避时间）与「重置同步游标」。
+- 「跨端同步」卡片：云端历史开关状态与保留天数、最近同步时间、上次导入条数（历史/书签/删除/跳过）、设备 ID（可复制）、「立即同步」按钮，以及「历史同步未开启，请到网页设置页开启」提示。
 - 域名授权状态与授权按钮，快捷键说明，权限用途说明。
 
 ## 服务端接口约定
@@ -106,6 +119,9 @@
 | POST | `/api/v1/history/batch` | 历史上报 | body 见上；2xx 才推进游标；建议按 `url + visitTime` 去重 |
 | POST | `/api/v1/bookmarks` | 收藏当前页 | body `{url,title}`；2xx 视为成功 |
 | GET | `/api/v1/bookmarks?q=&page=&page_size=` | 搜索书签 | 支持返回 `{"items":[...]}` / `{"bookmarks":[...]}` / 数组，字段 `url,title`（兼容首字母大写） |
+| GET | `/api/v1/sync/state?deviceId=&name=&platform=` | 取同步状态（首次注册设备） | `{ok,historyEnabled,retentionDays,histCursor,bmCursor,serverTime}` |
+| POST | `/api/v1/sync/delta` | 拉跨端增量 | body `{deviceId,histSince,bmSince}`；返回 `{ok,history:[{url,title,visitTime}],bookmarks:[{id,url,title,folderPath,tags,updatedAt}],nextHist,nextBm,historyEnabled}` |
+| POST | `/api/v1/sync/ack` | 推进游标 | body `{deviceId,histCursor,bmCursor}`；2xx 视为成功 |
 
 `401` 视为 Token 无效：扩展会记住 `authError` 并提示重新填写，不会反复重试到触发风控。
 
@@ -113,8 +129,9 @@
 
 | 权限 | 用途 |
 |---|---|
-| `history` | 读取浏览历史（仅扩展代码可访问，不从 DOM 抓取） |
-| `storage` | `chrome.storage.local` 保存设置、Token、游标、同步状态 |
+| `history` | 读取浏览历史、写回云端导入的历史（仅扩展代码可访问，不从 DOM 抓取） |
+| `bookmarks` | 在「其他书签」下创建/删除云同步文件夹与书签节点（只动本扩展创建的节点） |
+| `storage` | `chrome.storage.local` 保存设置、Token、deviceId、游标、书签映射与同步状态 |
 | `alarms` | 每 5 分钟触发同步（MV3 不允许常驻定时器） |
 | `contextMenus` | 页面右键「收藏到我的书签」 |
 | `notifications` | 收藏成功/失败、Token 失效提示 |
@@ -131,7 +148,8 @@
 |---|---|
 | 弹窗显示「Token 无效」 | 到设置页重新粘贴 Token → 保存 → 测试连接；后台会在 5 分钟内重试，也可点「同步历史」立刻重试 |
 | 「网络错误」但服务正常 | 多半是域名未授权：设置页点「授权访问该域名」；或服务地址协议/端口写错 |
-| 历史一直没增加 | 确认设置页开关打开；首次同步只回溯 7 天；看 service worker 控制台日志；手动点「同步历史」看向上报条数 |
+| 历史一直没增加 | 先确认网页设置页的「历史同步」已开启（扩展只提示不绕过）；再看设置页自动同步开关、首次同步只回溯 7 天；看 service worker 控制台日志；手动点「立即同步」看上报/导入条数 |
+| 云端没写回本地 | 打开设置页「跨端同步」看最近一次导入条数与错误；历史需网页设置页开启；书签会出现在「其他书签 → 我的书签（云同步）」 |
 | 右键菜单没出现 | 重新加载扩展（`chrome://extensions` → 刷新），菜单在 onInstalled 时创建 |
 | 快捷键无反应 | 到 `chrome://extensions/shortcuts` 检查是否被浏览器占用，重新绑定 |
 | 收藏成功但无通知 | 系统通知被操作系统/Chrome 静音，徽标与弹窗仍会反馈 |
@@ -151,5 +169,8 @@ node -e 'JSON.parse(require("fs").readFileSync("manifest.json","utf8")); console
 - 首次同步以 7 天为界：更久的历史需在服务端另行导入书签 HTML，或在设置页重置游标后调大 `INITIAL_LOOKBACK_MS`（需改代码）。
 - `chrome.history.search` 按 URL 聚合、只给最近一次访问时间：同一 URL 的多次访问只能上报最近一次；这是 Chrome History API 的固有限制。
 - 极端密集（同一毫秒 1000+ 次访问，现实中不会出现）时单窗口最多取 1000 条，扩展会在 `lastSync.warning` 中记录；窗口会自动细分到 1ms 再重试，尽量避免截断。
-- 未实现 Firefox 兼容（使用 `importScripts` 与 service worker，需按 Firefox WebExtension 再做适配）。
-- 未内置书签导入/导出与文件夹选择，按需求只做「历史同步 + 快速收藏」。
+- Chrome 的 `chrome.history.addUrl` 不接受 `title/visitTime`，因此导入条目在 Chrome 里显示为「导入时刻」；Firefox 可保留云端原始访问时间。
+- 书签文件夹路径用 `/` 拼接：文件夹名本身含 `/` 时会被拆成多级（服务端与扩展一致的限制）。
+- 云端书签按全量快照比对：单次最多处理 5000 条，超出部分下轮继续；服务端删除的书签会删本地节点，但空出来的文件夹保留。
+- Firefox 下 `importScripts` / service worker 与 Chrome 同构，但后台页生命周期与 `browser.*` Promise 风格存在差异，未做真机联调。
+- 未内置书签导入/导出与文件夹选择，按需求只做「历史同步 + 跨端写回 + 快速收藏」。

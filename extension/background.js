@@ -1,9 +1,14 @@
 'use strict';
 
 // background.js —— MV3 service worker。
-// 职责：1) 每 5 分钟增量同步浏览历史到 POST /api/v1/history/batch；
-//       2) 右键菜单 / 快捷键收藏当前页到 POST /api/v1/bookmarks。
+// 职责：1) 每 5 分钟双向同步：先 GET /api/v1/sync/state 读云端开关与游标，
+//          云端历史开关开启时才上报本地浏览历史、并导入其他设备的云端历史；
+//       2) POST /api/v1/sync/delta 拉增量，写回浏览器历史与「我的书签（云同步）」文件夹；
+//       3) 右键菜单 / 快捷键收藏当前页到 POST /api/v1/bookmarks。
 // 所有请求带 Authorization: Bearer <token>；游标只在服务端 2xx 后推进。
+//
+// 约定：服务端是历史开关的权威来源（网页设置页写网盘 prefs.json），
+// 扩展本地的 historySync 只表示「是否自动同步」，不能绕过服务端开关。
 
 importScripts('common.js');
 
@@ -19,8 +24,16 @@ const MAX_WINDOW_MS = 6 * 60 * 60 * 1000;
 const SYNC_LOCK = 'syncLock';
 const SYNC_LOCK_TTL_MS = 2 * 60 * 1000;
 const CHUNK_DELAY_MS = 120;
+const MAX_HISTORY_IMPORT = 500; // 单轮最多写回本地的云端历史条数
+const MAX_HISTORY_INDEX = 4000; // 「已导入过 URL」索引上限，超出按时间淘汰
+const MAX_BOOKMARK_IMPORT = 2000; // 单轮最多创建的书签节点数
+// Chrome 的 addUrl 会把访问时间写成「导入时刻」，若不排除，导入的记录会被下一轮上报，
+// 再被其他设备导入再上报，形成跨设备无限回环。导入后一个时间窗内的同 URL 访问不再上报。
+const ECHO_WINDOW_MS = 10 * 60 * 1000;
 
 let syncing = false;
+// 书签写回本地期间置位：任何写操作都被视为「导入中」，不再触发同步，避免回环。
+let importing = false;
 
 // ---------------------------------------------------------------- 安装 / 生命周期
 
@@ -52,7 +65,7 @@ function setupMenus() {
 
 async function syncAlarmEnabled() {
   const settings = await getSettings();
-  if (settings.historySync) {
+  if (settings.historySync && settings.token) {
     const existing = await chrome.alarms.get(ALARM_NAME);
     if (!existing) {
       await chrome.alarms.create(ALARM_NAME, { delayInMinutes: 1, periodInMinutes: SYNC_PERIOD_MINUTES });
@@ -64,7 +77,7 @@ async function syncAlarmEnabled() {
 
 chrome.alarms.onAlarm.addListener(function (alarm) {
   if (alarm.name !== ALARM_NAME) return;
-  runHistorySync({ manual: false }).catch(function (err) {
+  runFullSync({ manual: false }).catch(function (err) {
     console.warn('[bookmark] auto sync failed', err);
   });
 });
@@ -138,23 +151,44 @@ chrome.commands.onCommand.addListener(function (command) {
     });
 });
 
-// ---------------------------------------------------------------- 历史同步
+// ---------------------------------------------------------------- 同步入口
 
-async function runHistorySync(opts) {
+// runFullSync：单轮完整同步 = state → 上报历史（开关允许时）→ 拉增量写回本地 → ack。
+async function runFullSync(opts) {
   const manual = !!(opts && opts.manual);
   if (syncing) {
-    return { ok: true, busy: true, sent: 0, message: '已有同步任务在运行' };
+    return { ok: true, busy: true, sent: 0, importedHistory: 0, importedBookmarks: 0, message: '已有同步任务在运行' };
   }
   if (!(await acquireSyncLock())) {
-    return { ok: true, busy: true, sent: 0, message: '已有同步任务在运行' };
+    return { ok: true, busy: true, sent: 0, importedHistory: 0, importedBookmarks: 0, message: '已有同步任务在运行' };
   }
   syncing = true;
   try {
     return await syncOnce(manual);
   } catch (err) {
     const message = errText(err);
-    await recordLastSync({ ok: false, error: message, manual: manual });
-    return { ok: false, sent: 0, error: message, manual: manual };
+    const partial = (err && err.partial) || {};
+    const unauthorized = !!(err && err.unauthorized);
+    await scheduleRetry(unauthorized);
+    if (unauthorized) await markAuthError(message);
+    else await flashBadge('!', '#faad14');
+    const failed = {
+      ok: false,
+      sent: Number(partial.sent) || 0,
+      batches: Number(partial.batches) || 0,
+      cursor: Number(partial.cursor) || 0,
+      importedHistory: 0,
+      importedBookmarks: 0,
+      deletedBookmarks: 0,
+      skippedBookmarks: 0,
+      error: message,
+      unauthorized: unauthorized,
+      manual: manual,
+      reason: null,
+      warning: '',
+    };
+    await recordLastSync(failed);
+    return failed;
   } finally {
     syncing = false;
     await releaseSyncLock();
@@ -166,20 +200,134 @@ async function syncOnce(manual) {
   if (!settings.token) {
     const message = '未配置 API Token';
     await recordLastSync({ ok: false, error: message, reason: 'not-configured', manual: manual });
-    return { ok: false, sent: 0, error: message, reason: 'not-configured', manual: manual };
+    return {
+      ok: false, sent: 0, importedHistory: 0, importedBookmarks: 0,
+      error: message, reason: 'not-configured', manual: manual,
+    };
   }
   if (!settings.historySync && !manual) {
-    return { ok: true, skipped: 'disabled', sent: 0, message: '历史同步已关闭' };
+    return {
+      ok: true, skipped: 'disabled', sent: 0, importedHistory: 0, importedBookmarks: 0,
+      message: '自动同步已关闭',
+    };
   }
   const retry = await getRetryState();
   if (!manual && retry.nextAt > Date.now()) {
-    return { ok: true, skipped: 'backoff', sent: 0, nextAt: retry.nextAt };
+    return { ok: true, skipped: 'backoff', sent: 0, importedHistory: 0, importedBookmarks: 0, nextAt: retry.nextAt };
   }
 
+  // 1) 先取云端状态：历史开关由服务端（网页设置页）决定，本地开关不能绕过它。
+  const device = {
+    id: await getDeviceId(),
+    platform: devicePlatform(),
+    name: isFirefox() ? 'Firefox' : 'Chrome',
+  };
+  const stateRes = await apiSyncState(settings, device);
+  if (!stateRes.ok) {
+    const error = new Error(stateRes.error || '获取同步状态失败');
+    error.status = stateRes.status;
+    error.unauthorized = stateRes.unauthorized;
+    throw error;
+  }
+  const state = stateRes.data || {};
+  const historyEnabled = state.historyEnabled === true;
+  const serverState = {
+    at: Date.now(),
+    deviceId: device.id,
+    deviceName: device.name,
+    platform: device.platform,
+    historyEnabled: historyEnabled,
+    retentionDays: Number(state.retentionDays) || 0,
+    histCursor: Number(state.histCursor) || 0,
+    bmCursor: Number(state.bmCursor) || 0,
+    serverTime: Number(state.serverTime) || 0,
+  };
+  await chrome.storage.local.set({ serverState: serverState });
+
+  const summary = {
+    ok: true,
+    sent: 0,
+    batches: 0,
+    cursor: 0,
+    importedHistory: 0,
+    importedBookmarks: 0,
+    deletedBookmarks: 0,
+    skippedBookmarks: 0,
+    historyEnabled: historyEnabled,
+    manual: manual,
+    reason: null,
+    pullAt: 0,
+    warning: '',
+    error: null,
+    unauthorized: false,
+  };
+
+  // 2) 上报本地历史：云端开关关闭时一律不上报（手动同步也不例外）
+  if (historyEnabled && (settings.historySync || manual)) {
+    try {
+      const pushed = await pushHistory(settings);
+      summary.sent = pushed.sent;
+      summary.batches = pushed.batches;
+      summary.cursor = pushed.cursor;
+      if (pushed.warning) summary.warning = joinWarn(summary.warning, pushed.warning);
+    } catch (err) {
+      err.partial = { sent: summary.sent, batches: summary.batches, cursor: summary.cursor };
+      throw err;
+    }
+  } else if (!historyEnabled) {
+    summary.warning = joinWarn(summary.warning, '云端历史同步未开启：既未上报也未导入浏览历史');
+  }
+
+  // 3) 拉取云端增量并写回本地（书签同步与历史开关无关）
+  let pulled;
+  try {
+    pulled = await pullCloud(settings, device, state, summary);
+  } catch (err) {
+    err.partial = { sent: summary.sent, batches: summary.batches, cursor: summary.cursor };
+    throw err;
+  }
+  summary.pullAt = Date.now();
+
+  // 4) 回写游标：历史关闭时 histCursor 原地不动，书签游标照常推进。
+  // 以 delta 返回的开关为准（与 state 之间可能被用户切换，取更新的一次）。
+  const histActive = typeof pulled.enabled === 'boolean' ? pulled.enabled : historyEnabled;
+  const ackHist = histActive ? (Number(pulled.nextHist) || serverState.histCursor) : serverState.histCursor;
+  const ackBm = Number(pulled.nextBm) || Math.floor(Date.now() / 1000);
+  const ackRes = await apiSyncAck(settings, device.id, ackHist, ackBm);
+  if (ackRes.ok) {
+    serverState.histCursor = ackHist;
+    serverState.bmCursor = ackBm;
+    serverState.ackAt = Date.now();
+    await chrome.storage.local.set({ serverState: serverState });
+  } else {
+    summary.ok = false;
+    summary.unauthorized = !!ackRes.unauthorized;
+    summary.error = ackRes.error || '游标回写失败';
+    summary.warning = joinWarn(summary.warning, '游标回写失败，下次会重复拉取（本地已去重）：' + summary.error);
+    if (ackRes.unauthorized) await markAuthError(summary.error);
+  }
+
+  if (summary.ok) {
+    await chrome.storage.local.remove(STORAGE_SYNC_RETRY);
+    await chrome.storage.local.remove(STORAGE_AUTH_ERROR);
+  }
+  if (manual) await flashBadge(summary.sent > 999 ? '999+' : String(summary.sent), '#52c41a');
+  await recordLastSync(summary);
+  return summary;
+}
+
+// ---------------------------------------------------------------- 上报历史
+
+async function pushHistory(settings) {
   const now = Date.now();
   const startCursor = await getCursor();
   const collected = await collectVisits(startCursor, now, MAX_ITEMS_PER_RUN);
-  const items = prepareItems(collected.items, startCursor);
+  const importIndex = await getHistoryImportIndex();
+  // 过滤掉「刚从云端写回本地」的 URL，断掉 导入 → 上报 → 其他设备导入 的回环
+  const items = prepareItems(collected.items, startCursor).filter(function (item) {
+    const importedAt = Number(importIndex[item.url]) || 0;
+    return !(importedAt > 0 && item.lastVisitTime <= importedAt + ECHO_WINDOW_MS);
+  });
 
   let cursor = startCursor;
   let sent = 0;
@@ -187,77 +335,32 @@ async function syncOnce(manual) {
   const warnings = [];
   if (collected.dense) warnings.push('极端密集时间窗口已按 1000 条截断');
 
-  try {
-    for (let offset = 0; offset < items.length; offset += BATCH_SIZE) {
-      const chunk = items.slice(offset, offset + BATCH_SIZE);
-      const payload = chunk.map(function (item) {
-        return {
-          url: item.url,
-          title: item.title || item.url,
-          visitTime: item.lastVisitTime,
-          source: 'extension',
-        };
-      });
-      const res = await apiHistoryBatch(payload, settings);
-      if (!res.ok) {
-        const error = new Error(res.error || '批次上报失败');
-        error.status = res.status;
-        error.unauthorized = res.unauthorized;
-        throw error;
-      }
-      // 仅在本批 2xx 之后推进游标，保证失败时游标不前进（幂等，至少一次投递）。
-      // chunk 是转换后的 payload（字段是 visitTime），不是原始 history item
-      cursor = payload[payload.length - 1].visitTime;
-      await chrome.storage.local.set({ historyCursor: cursor });
-      sent += chunk.length;
-      batches += 1;
-      if (offset + BATCH_SIZE < items.length) await sleep(CHUNK_DELAY_MS);
-    }
-  } catch (err) {
-    const message = errText(err);
-    const unauthorized = !!(err && err.unauthorized);
-    await scheduleRetry(unauthorized);
-    if (unauthorized) await markAuthError(message);
-    else await flashBadge('!', '#faad14');
-    await recordLastSync({
-      ok: false,
-      sent: sent,
-      batches: batches,
-      cursor: cursor,
-      error: message,
-      unauthorized: unauthorized,
-      manual: manual,
-      reason: null,
-      warning: warnings.join('；'),
+  for (let offset = 0; offset < items.length; offset += BATCH_SIZE) {
+    const chunk = items.slice(offset, offset + BATCH_SIZE);
+    const payload = chunk.map(function (item) {
+      return {
+        url: item.url,
+        title: item.title || item.url,
+        visitTime: item.lastVisitTime,
+        source: 'extension',
+      };
     });
-    return {
-      ok: false,
-      sent: sent,
-      batches: batches,
-      cursor: cursor,
-      error: message,
-      unauthorized: unauthorized,
-      manual: manual,
-    };
+    const res = await apiHistoryBatch(payload, settings);
+    if (!res.ok) {
+      const error = new Error(res.error || '批次上报失败');
+      error.status = res.status;
+      error.unauthorized = res.unauthorized;
+      throw error;
+    }
+    // 仅在本批 2xx 之后推进游标，保证失败时游标不前进（幂等，至少一次投递）
+    cursor = payload[payload.length - 1].visitTime;
+    await chrome.storage.local.set({ historyCursor: cursor });
+    sent += chunk.length;
+    batches += 1;
+    if (offset + BATCH_SIZE < items.length) await sleep(CHUNK_DELAY_MS);
   }
 
-  await chrome.storage.local.remove(STORAGE_SYNC_RETRY);
-  await chrome.storage.local.remove(STORAGE_AUTH_ERROR);
-  if (manual) await flashBadge(sent > 999 ? '999+' : String(sent), '#52c41a');
-
-  const summary = {
-    ok: true,
-    sent: sent,
-    batches: batches,
-    cursor: cursor,
-    manual: manual,
-    warning: warnings.join('；'),
-    reason: null,
-  };
-  await recordLastSync(
-    Object.assign({}, summary, { error: null, unauthorized: false, cursor: cursor })
-  );
-  return summary;
+  return { sent: sent, batches: batches, cursor: cursor, warning: warnings.join('；') };
 }
 
 // chrome.history.search 单次最多 1000 条，且结果按时间倒序。
@@ -313,6 +416,411 @@ function prepareItems(rawItems, cursor) {
   });
   return out;
 }
+
+// ---------------------------------------------------------------- 拉取并写回本地
+
+async function pullCloud(settings, device, state, summary) {
+  const histSince = Number(state.histCursor) || 0;
+  const bmSince = Number(state.bmCursor) || 0;
+  const res = await apiSyncDelta(settings, device.id, histSince, bmSince);
+  if (!res.ok) {
+    const error = new Error(res.error || '拉取云端增量失败');
+    error.status = res.status;
+    error.unauthorized = res.unauthorized;
+    throw error;
+  }
+  const data = res.data || {};
+  const history = Array.isArray(data.history) ? data.history : [];
+  const bookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : [];
+  const enabled = data.historyEnabled === true;
+  const pulled = {
+    nextHist: Number(data.nextHist) || histSince,
+    nextBm: Number(data.nextBm) || Math.floor(Date.now() / 1000),
+    enabled: enabled,
+  };
+
+  // 历史：云端开关关闭时不吃增量，游标也不前进
+  if (enabled) {
+    const imported = await importHistory(history, summary);
+    summary.importedHistory = imported.added;
+    if (imported.truncated) {
+      summary.warning = joinWarn(summary.warning, '历史导入达到单轮上限，剩余下一轮继续');
+      if (imported.lastVisitTime > 0) pulled.nextHist = Math.min(pulled.nextHist, imported.lastVisitTime);
+    }
+  } else {
+    pulled.nextHist = histSince;
+  }
+
+  // 书签：与历史开关无关，每次全量比对
+  const bm = await importBookmarks(bookmarks);
+  summary.importedBookmarks = bm.added;
+  summary.deletedBookmarks = bm.deleted;
+  summary.skippedBookmarks = bm.skipped;
+  if (bm.busy) summary.warning = joinWarn(summary.warning, '书签导入正在运行，本轮跳过');
+
+  return pulled;
+}
+
+// 写回历史：先精确比对本地是否存在同一 URL，缺了才 addUrl；
+// Firefox 额外带上 title / visitTime（可保留原始时间），Chrome 只接受 url。
+async function importHistory(items, summary) {
+  const result = { added: 0, lastVisitTime: 0, truncated: false };
+  if (!Array.isArray(items) || !items.length) return result;
+
+  const index = await getHistoryImportIndex();
+  let added = 0;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!item || typeof item.url !== 'string') continue;
+    const url = String(item.url);
+    if (!/^https?:\/\//i.test(url)) continue;
+
+    if (added >= MAX_HISTORY_IMPORT) {
+      result.truncated = true;
+      break;
+    }
+
+    // 映射表兜底：同一 URL 本地只导一次，避免反复 search / add
+    if (Object.prototype.hasOwnProperty.call(index, url)) {
+      const vt = Number(item.visitTime) || 0;
+      if (vt > result.lastVisitTime) result.lastVisitTime = vt;
+      continue;
+    }
+
+    let ok = await localHistoryHas(url);
+    if (!ok) {
+      try {
+        await addHistoryEntry(item);
+        ok = true;
+        added += 1;
+      } catch (err) {
+        summary.warning = joinWarn(summary.warning, '历史写入本地失败：' + errText(err));
+      }
+    }
+    if (ok) {
+      index[url] = Date.now();
+      const vt = Number(item.visitTime) || 0;
+      if (vt > result.lastVisitTime) result.lastVisitTime = vt;
+    }
+  }
+  result.added = added;
+  await saveHistoryImportIndex(index);
+  return result;
+}
+
+// 精确比对：chrome.history.search 的 text 是模糊匹配，必须逐条比较 url 原文。
+// startTime: 0 表示不限时间（默认只搜最近 24 小时，老链接会被误判成「本地没有」）。
+async function localHistoryHas(url) {
+  try {
+    const hits = await chrome.history.search({ text: url, startTime: 0, maxResults: 5 });
+    for (let i = 0; i < hits.length; i += 1) {
+      if (hits[i] && hits[i].url === url) return true;
+    }
+    return false;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function addHistoryEntry(item) {
+  const url = String(item.url);
+  const title = item.title ? String(item.title) : url;
+  const visitTime = Number(item.visitTime) || Date.now();
+  if (isFirefox()) {
+    try {
+      await callBrowser(chrome.history.addUrl, chrome.history, [
+        { url: url, title: title, visitTime: visitTime },
+      ]);
+      return;
+    } catch (err) {
+      /* 旧版 Firefox 不接受 title/visitTime，退回只传 url */
+    }
+  }
+  await callBrowser(chrome.history.addUrl, chrome.history, [{ url: url }]);
+}
+
+async function getHistoryImportIndex() {
+  try {
+    const got = await chrome.storage.local.get(STORAGE_HISTORY_INDEX);
+    const raw = got[STORAGE_HISTORY_INDEX];
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+async function saveHistoryImportIndex(index) {
+  const keys = Object.keys(index);
+  if (keys.length > MAX_HISTORY_INDEX) {
+    keys.sort(function (a, b) {
+      return (Number(index[a]) || 0) - (Number(index[b]) || 0);
+    });
+    const drop = keys.length - MAX_HISTORY_INDEX;
+    for (let i = 0; i < drop; i += 1) delete index[keys[i]];
+  }
+  try {
+    await chrome.storage.local.set({ historyImportIndex: index });
+  } catch (err) {
+    /* 配额不足时忽略：本地比对仍能兜住重复 */
+  }
+}
+
+// ---------------------------------------------------------------- 书签写回
+
+async function importBookmarks(items) {
+  const result = { added: 0, deleted: 0, skipped: 0, busy: false };
+  if (importing) {
+    result.busy = true;
+    return result;
+  }
+  importing = true;
+  try {
+    const list = Array.isArray(items) ? items : [];
+    const index = await bookmarkIndex();
+    const root = await ensureCloudRoot(index);
+    const map = await getBookmarkMap();
+    const serverIds = Object.create(null);
+    const folderCache = Object.create(null);
+
+    for (let i = 0; i < list.length; i += 1) {
+      const raw = list[i];
+      if (!raw || typeof raw.id !== 'string' || !raw.id) continue;
+      const serverId = raw.id;
+      serverIds[serverId] = true;
+
+      const url = String(raw.url || '');
+      if (!/^https?:\/\//i.test(url)) continue;
+
+      const entry = map[serverId];
+      if (entry && entry.ext) continue; // 本地本来就有同 URL 的书签，不归我们管
+      if (entry && entry.id) {
+        if (index.ids[entry.id]) continue; // 映射仍在且节点未被删：已存在，跳过
+        delete map[serverId]; // 用户删掉了本地节点：重新导入
+      }
+      if (result.added >= MAX_BOOKMARK_IMPORT) continue;
+      if (index.byUrl[url]) {
+        map[serverId] = { ext: true };
+        result.skipped += 1;
+        continue;
+      }
+
+      const parentId = await ensureFolderPath(index, root.id, raw.folderPath, folderCache);
+      const node = await callBrowser(chrome.bookmarks.create, chrome.bookmarks, [
+        { parentId: parentId, title: raw.title ? String(raw.title) : url, url: url },
+      ]);
+      index.ids[node.id] = true;
+      index.byId[node.id] = node;
+      index.byUrl[url] = node;
+      attachChild(index, parentId, node.id);
+      map[serverId] = { id: node.id };
+      result.added += 1;
+    }
+
+    // 服务端已删除的书签：删掉本地对应节点（只删我们自己建的，不动用户原有书签）
+    const stale = Object.keys(map).filter(function (sid) {
+      return !serverIds[sid];
+    });
+    for (let i = 0; i < stale.length; i += 1) {
+      const sid = stale[i];
+      const entry = map[sid];
+      if (entry && entry.id) {
+        const node = index.byId[entry.id];
+        try {
+          if (node && !node.url) {
+            await callBrowser(chrome.bookmarks.removeTree, chrome.bookmarks, [entry.id]);
+            result.deleted += 1;
+          } else if (node && node.url) {
+            await callBrowser(chrome.bookmarks.remove, chrome.bookmarks, [entry.id]);
+            result.deleted += 1;
+          }
+        } catch (err) {
+          /* 节点已不存在：忽略并丢弃映射 */
+        }
+      }
+      delete map[sid];
+    }
+
+    await saveBookmarkMap(map);
+  } finally {
+    importing = false;
+  }
+  return result;
+}
+
+// 一次性读取整棵书签树建索引，避免逐条调用 bookmarks.search/get。
+function collectNodes(nodes, out) {
+  if (!nodes || !nodes.length) return;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    if (!node || !node.id) continue;
+    out.byId[node.id] = node;
+    out.ids[node.id] = true;
+    if (node.url) out.byUrl[node.url] = node;
+    if (node.children && node.children.length) collectNodes(node.children, out);
+  }
+}
+
+async function bookmarkIndex() {
+  const tree = await callBrowser(chrome.bookmarks.getTree, chrome.bookmarks, []);
+  const out = { byId: Object.create(null), ids: Object.create(null), byUrl: Object.create(null), root: (tree && tree[0]) || null };
+  collectNodes(tree, out);
+  return out;
+}
+
+function attachChild(index, parentId, childId) {
+  const parent = index.byId[parentId];
+  if (!parent) return;
+  if (!parent.children) parent.children = [];
+  parent.children.push({ id: childId });
+}
+
+// 「其他书签」在 Chrome/Firefox、不同语言下 id 与标题都不同，按优先级依次尝试。
+function findOtherBookmarksFolder(index) {
+  const root = index.root;
+  if (!root) throw new Error('未找到书签根目录');
+  const tops = root.children || [];
+  for (let i = 0; i < tops.length; i += 1) {
+    const node = index.byId[tops[i].id];
+    if (node && !node.url && node.folderType === 'other') return node;
+  }
+  if (index.ids.unfiled && index.byId.unfiled) return index.byId.unfiled; // Firefox
+  const titles = ['其他书签', '其他書籤', 'Other bookmarks', 'Other Bookmarks'];
+  for (let i = 0; i < tops.length; i += 1) {
+    const node = index.byId[tops[i].id];
+    if (!node || node.url) continue;
+    if (titles.indexOf(String(node.title || '').trim()) >= 0) return node;
+  }
+  // 兜底：实在认不出就放在根节点下，至少保证云同步文件夹可见
+  if (!root.url) return root;
+  throw new Error('未找到可用的书签目录');
+}
+
+async function ensureCloudRoot(index) {
+  const other = findOtherBookmarksFolder(index);
+  const children = other.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    const node = index.byId[children[i].id];
+    if (node && !node.url && String(node.title || '').trim() === CLOUD_FOLDER_TITLE) return node;
+  }
+  const node = await callBrowser(chrome.bookmarks.create, chrome.bookmarks, [
+    { parentId: other.id, title: CLOUD_FOLDER_TITLE },
+  ]);
+  index.byId[node.id] = node;
+  index.ids[node.id] = true;
+  attachChild(index, other.id, node.id);
+  return node;
+}
+
+// 按 folderPath（服务端用 / 拼接）逐级建目录，同一路径只建一次。
+async function ensureFolderPath(index, rootId, rawPath, cache) {
+  const parts = String(rawPath || '')
+    .split('/')
+    .map(function (part) {
+      return String(part).trim();
+    })
+    .filter(function (part) {
+      return part !== '';
+    });
+  let parentId = rootId;
+  let acc = '';
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    acc += '/' + part;
+    if (cache[acc]) {
+      parentId = cache[acc];
+      continue;
+    }
+    const parent = index.byId[parentId];
+    const children = (parent && parent.children) || [];
+    let found = null;
+    for (let j = 0; j < children.length; j += 1) {
+      const node = index.byId[children[j].id];
+      if (node && !node.url && String(node.title || '') === part) {
+        found = node;
+        break;
+      }
+    }
+    if (!found) {
+      found = await callBrowser(chrome.bookmarks.create, chrome.bookmarks, [
+        { parentId: parentId, title: part },
+      ]);
+      index.byId[found.id] = found;
+      index.ids[found.id] = true;
+      attachChild(index, parentId, found.id);
+    }
+    cache[acc] = found.id;
+    parentId = found.id;
+  }
+  return parentId;
+}
+
+async function getBookmarkMap() {
+  try {
+    const got = await chrome.storage.local.get(STORAGE_BOOKMARK_MAP);
+    const raw = got[STORAGE_BOOKMARK_MAP];
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+async function saveBookmarkMap(map) {
+  try {
+    await chrome.storage.local.set({ bookmarkMap: map });
+  } catch (err) {
+    console.warn('[bookmark] 保存书签映射失败', err);
+  }
+}
+
+// chrome.* 在 Chrome MV3 返回 Promise，在 Firefox 的 chrome 命名空间是回调式。
+// 统一封装成 Promise：优先回调式（兼容两边的 chrome.*），失败退回纯 Promise 调用。
+function callBrowser(fn, thisArg, args) {
+  return new Promise(function (resolve, reject) {
+    let settled = false;
+    function finish(err, value) {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(value);
+    }
+    function cb(value) {
+      let runtimeErr = null;
+      try {
+        runtimeErr = chrome.runtime && chrome.runtime.lastError;
+      } catch (e) {
+        runtimeErr = null;
+      }
+      finish(runtimeErr ? new Error(runtimeErr.message || '浏览器 API 调用失败') : null, value);
+    }
+    let ret = null;
+    let threw = null;
+    try {
+      ret = fn.apply(thisArg, args.concat([cb]));
+    } catch (e) {
+      threw = e;
+    }
+    if (threw) {
+      try {
+        ret = fn.apply(thisArg, args);
+      } catch (e2) {
+        finish(e2);
+        return;
+      }
+    }
+    if (ret && typeof ret.then === 'function') {
+      ret.then(
+        function (value) {
+          finish(null, value);
+        },
+        function (err) {
+          finish(err);
+        }
+      );
+    }
+  });
+}
+
+// ---------------------------------------------------------------- 游标 / 退避 / 锁
 
 async function getCursor() {
   const got = await chrome.storage.local.get(STORAGE_HISTORY_CURSOR);
@@ -373,6 +881,12 @@ async function markAuthError(message) {
   await flashBadge('!', '#ff4d4f');
 }
 
+function joinWarn(a, b) {
+  if (!a) return b || '';
+  if (!b) return a;
+  return a + '；' + b;
+}
+
 // ---------------------------------------------------------------- UI 反馈
 
 async function flashBadge(text, color) {
@@ -410,20 +924,31 @@ function buildStatus() {
       STORAGE_HISTORY_CURSOR,
       STORAGE_AUTH_ERROR,
       STORAGE_SYNC_RETRY,
+      STORAGE_SERVER_STATE,
+      STORAGE_DEVICE_ID,
+      STORAGE_BOOKMARK_MAP,
+      STORAGE_HISTORY_INDEX,
     ]),
   ]).then(function (results) {
     const settings = results[0];
     const stored = results[1] || {};
+    const map = stored[STORAGE_BOOKMARK_MAP];
+    const histIndex = stored[STORAGE_HISTORY_INDEX];
     return {
       ok: true,
       hasToken: !!settings.token,
       historySync: settings.historySync,
       baseUrl: settings.baseUrl,
+      deviceId: typeof stored[STORAGE_DEVICE_ID] === 'string' ? stored[STORAGE_DEVICE_ID] : '',
       cursor: Number(stored[STORAGE_HISTORY_CURSOR]) || 0,
       lastSync: stored[STORAGE_LAST_SYNC] || null,
       authError: stored[STORAGE_AUTH_ERROR] || null,
       retry: stored[STORAGE_SYNC_RETRY] || null,
+      server: stored[STORAGE_SERVER_STATE] || null,
+      importedUrls: histIndex && typeof histIndex === 'object' ? Object.keys(histIndex).length : 0,
+      mappedBookmarks: map && typeof map === 'object' ? Object.keys(map).length : 0,
       syncing: syncing,
+      importing: importing,
     };
   });
 }
@@ -443,7 +968,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message || typeof message.type !== 'string') return false;
   switch (message.type) {
     case 'sync-history':
-      return respondWith(runHistorySync({ manual: true }), sendResponse);
+    case 'sync-full':
+      return respondWith(runFullSync({ manual: true }), sendResponse);
     case 'bookmark-page':
       return respondWith(bookmarkPage(message.url, message.title), sendResponse);
     case 'connect': {

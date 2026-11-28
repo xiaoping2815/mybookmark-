@@ -216,7 +216,8 @@ type historyItem struct {
 
 func (s *Server) apiHistoryBatch(w http.ResponseWriter, r *http.Request, uid int64) {
 	var in struct {
-		Items []historyItem `json:"items"`
+		DeviceID string        `json:"deviceId"`
+		Items    []historyItem `json:"items"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -239,7 +240,7 @@ func (s *Server) apiHistoryBatch(w http.ResponseWriter, r *http.Request, uid int
 			URL: it.URL, Title: it.Title, VisitTime: vt, Source: defaultStr(it.Source, "extension"),
 		})
 	}
-	added, err := s.st.InsertHistory(r.Context(), uid, events)
+	added, err := s.st.InsertHistoryFrom(r.Context(), uid, in.DeviceID, events)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

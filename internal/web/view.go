@@ -174,4 +174,11 @@ type SettingsPage struct {
 	MaxBytesHuman   string
 	ActiveNav       string
 	Flash           string
+
+	// 跨端同步（浏览器历史）区块：由 s.historySettingsView 填充。
+	HistorySyncEnabled   bool
+	HistoryRetentionDays int
+	HistoryCount         int          // 云端历史条数（索引内）
+	HistoryNewest        string       // 最近记录时间，已格式化为「x 分钟前」等
+	Devices              []DeviceView // 已注册扩展/设备列表
 }

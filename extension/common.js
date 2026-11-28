@@ -11,6 +11,13 @@ const STORAGE_HISTORY_CURSOR = 'historyCursor';
 const STORAGE_LAST_SYNC = 'lastSync';
 const STORAGE_SYNC_RETRY = 'syncRetry';
 const STORAGE_AUTH_ERROR = 'authError';
+const STORAGE_DEVICE_ID = 'deviceId';
+const STORAGE_SERVER_STATE = 'serverState';
+const STORAGE_BOOKMARK_MAP = 'bookmarkMap';
+const STORAGE_HISTORY_INDEX = 'historyImportIndex';
+
+// 云端书签落到浏览器「其他书签」下的统一文件夹名。
+const CLOUD_FOLDER_TITLE = '我的书签（云同步）';
 
 const DEFAULT_SETTINGS = Object.freeze({
   baseUrl: DEFAULT_BASE_URL,
@@ -81,6 +88,73 @@ async function saveSettings(patch) {
     }
   }
   return next;
+}
+
+// ---------------------------------------------------------------- 设备标识
+
+// 16 字节 UUID v4：优先用 crypto.randomUUID，老内核走 getRandomValues 兜底。
+function randomUUID() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch (e) {
+    /* 继续走兜底 */
+  }
+  var bytes = new Uint8Array(16);
+  var ok = false;
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+      ok = true;
+    }
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok) {
+    for (var i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  var hex = [];
+  for (var j = 0; j < 16; j += 1) hex.push((bytes[j] + 0x100).toString(16).slice(1));
+  return (
+    hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
+    hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' +
+    hex.slice(10, 16).join('')
+  );
+}
+
+// deviceId 首次调用时生成并落 chrome.storage.local，之后固定复用。
+async function getDeviceId() {
+  var got = {};
+  try {
+    got = await chrome.storage.local.get(STORAGE_DEVICE_ID);
+  } catch (e) {
+    got = {};
+  }
+  var id = got[STORAGE_DEVICE_ID];
+  if (typeof id === 'string' && id.length >= 8) return id;
+  id = randomUUID();
+  try {
+    await chrome.storage.local.set({ deviceId: id });
+  } catch (e) {
+    /* 存不下也返回本次生成的 id，至少当前会话可用 */
+  }
+  return id;
+}
+
+function isFirefox() {
+  try {
+    if (typeof browser !== 'undefined' && browser && browser.runtime) return true;
+    return /firefox/i.test(String((typeof navigator !== 'undefined' && navigator.userAgent) || ''));
+  } catch (e) {
+    return false;
+  }
+}
+
+function devicePlatform() {
+  return isFirefox() ? 'firefox' : 'chrome';
 }
 
 // ---------------------------------------------------------------- 网络
@@ -211,6 +285,48 @@ async function apiHistoryBatch(items, settings) {
     method: 'POST',
     body: { items: items },
     timeoutMs: 30000,
+  });
+}
+
+// ---------------------------------------------------------------- 跨端同步 API
+
+// GET /api/v1/sync/state：首次调用会在服务端注册该设备。
+async function apiSyncState(settings, device) {
+  var params = new URLSearchParams();
+  params.set('deviceId', device.id);
+  if (device.name) params.set('name', device.name);
+  if (device.platform) params.set('platform', device.platform);
+  return apiRequest('/api/v1/sync/state?' + params.toString(), {
+    settings: settings,
+    timeoutMs: 10000,
+  });
+}
+
+// POST /api/v1/sync/delta：拉取其他设备上报的历史 + 全量书签。
+async function apiSyncDelta(settings, deviceId, histSince, bmSince) {
+  return apiRequest('/api/v1/sync/delta', {
+    settings: settings,
+    method: 'POST',
+    body: {
+      deviceId: deviceId,
+      histSince: Number(histSince) || 0,
+      bmSince: Number(bmSince) || 0,
+    },
+    timeoutMs: 20000,
+  });
+}
+
+// POST /api/v1/sync/ack：导入成功后推进服务端游标。
+async function apiSyncAck(settings, deviceId, histCursor, bmCursor) {
+  return apiRequest('/api/v1/sync/ack', {
+    settings: settings,
+    method: 'POST',
+    body: {
+      deviceId: deviceId,
+      histCursor: Number(histCursor) || 0,
+      bmCursor: Number(bmCursor) || 0,
+    },
+    timeoutMs: 15000,
   });
 }
 

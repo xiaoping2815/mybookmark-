@@ -1688,3 +1688,280 @@ func TestShareBookmarkFlow(t *testing.T) {
 		t.Fatalf("无效书签应 400，实际 %d", res2.StatusCode)
 	}
 }
+
+// ── 跨端同步与历史清理 ───────────────────────────────────
+
+// postJSON 以 JSON 请求体发送，返回响应与响应体。
+func (e *env) postJSON(t *testing.T, p string, v any) (*http.Response, string) {
+	t.Helper()
+	payload, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal %s: %v", p, err)
+	}
+	resp, err := e.nc.Post(e.srv.URL+p, "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("POST %s: %v", p, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+// deleteReq 发送 DELETE 请求，返回状态码与响应体。
+func (e *env) deleteReq(t *testing.T, p string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, e.srv.URL+p, nil)
+	if err != nil {
+		t.Fatalf("new DELETE %s: %v", p, err)
+	}
+	resp, err := e.nc.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE %s: %v", p, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
+}
+
+// 同步状态：首次调用应创建设备，并返回默认关闭的历史同步与 0 游标。
+func TestSyncStateRegistersDevice(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	resp, body := e.get(t, "/api/v1/sync/state?deviceId=dev-1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("state status %d: %s", resp.StatusCode, body)
+	}
+	var st struct {
+		DeviceID       string `json:"deviceId"`
+		HistoryEnabled bool   `json:"historyEnabled"`
+		HistCursor     int64  `json:"histCursor"`
+	}
+	if err := json.Unmarshal([]byte(body), &st); err != nil {
+		t.Fatalf("decode state: %v (%s)", err, body)
+	}
+	if st.DeviceID != "dev-1" || st.HistoryEnabled || st.HistCursor != 0 {
+		t.Fatalf("首次 state 应为默认关闭、游标 0，实际 %+v", st)
+	}
+	// 设备已落库（后续 delta/ack 依赖这一行）
+	uids, _ := e.st.AllUserIDs(context.Background())
+	if _, err := e.st.GetDevice(context.Background(), uids[0], "dev-1"); err != nil {
+		t.Fatalf("设备未注册: %v", err)
+	}
+}
+
+// 设置页开关：开启后 state 为 true，关闭后为 false（表单接口均 302 回设置页）。
+func TestHistorySyncToggle(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	syncState := func() bool {
+		resp, body := e.get(t, "/api/v1/sync/state?deviceId=dev-toggle")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("state status %d: %s", resp.StatusCode, body)
+		}
+		var st struct {
+			HistoryEnabled bool `json:"historyEnabled"`
+		}
+		if err := json.Unmarshal([]byte(body), &st); err != nil {
+			t.Fatalf("decode state: %v (%s)", err, body)
+		}
+		return st.HistoryEnabled
+	}
+
+	on := e.postForm(t, "/settings/history-sync", url.Values{"enabled": {"1"}})
+	if on.StatusCode != http.StatusFound || !strings.Contains(on.Header.Get("Location"), "/settings") {
+		t.Fatalf("开启应 302 /settings，实际 %d %s", on.StatusCode, on.Header.Get("Location"))
+	}
+	if !syncState() {
+		t.Fatal("开启后 state.historyEnabled 应为 true")
+	}
+
+	off := e.postForm(t, "/settings/history-sync", url.Values{"enabled": {"0"}})
+	if off.StatusCode != http.StatusFound || !strings.Contains(off.Header.Get("Location"), "/settings") {
+		t.Fatalf("关闭应 302 /settings，实际 %d %s", off.StatusCode, off.Header.Get("Location"))
+	}
+	if syncState() {
+		t.Fatal("关闭后 state.historyEnabled 应为 false")
+	}
+}
+
+// 增量拉取：书签应带 url/title/folderPath，文件夹路径按层级拼出。
+func TestSyncDeltaBookmarks(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	fresp, fbody := e.postJSON(t, "/api/v1/folders", map[string]any{"name": "资料"})
+	if fresp.StatusCode != http.StatusCreated {
+		t.Fatalf("建文件夹 %d: %s", fresp.StatusCode, fbody)
+	}
+	var folder struct {
+		ID string `json:"ID"`
+	}
+	if err := json.Unmarshal([]byte(fbody), &folder); err != nil || folder.ID == "" {
+		t.Fatalf("解析文件夹: %v (%s)", err, fbody)
+	}
+
+	for _, bm := range []struct{ url, title string }{
+		{"https://go.dev/doc/", "Go 官方文档"},
+		{"https://pkg.go.dev/", "Go 包文档"},
+	} {
+		resp, body := e.postJSON(t, "/api/v1/bookmarks", map[string]any{
+			"url": bm.url, "title": bm.title, "folder_id": folder.ID,
+		})
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("建书签 %d: %s", resp.StatusCode, body)
+		}
+	}
+
+	resp, body := e.postJSON(t, "/api/v1/sync/delta", map[string]any{
+		"deviceId": "dev-1", "histSince": 0, "bmSince": 0,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delta status %d: %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Bookmarks []struct {
+			URL        string `json:"url"`
+			Title      string `json:"title"`
+			FolderPath string `json:"folderPath"`
+		} `json:"bookmarks"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatalf("decode delta: %v (%s)", err, body)
+	}
+	if len(out.Bookmarks) != 2 {
+		t.Fatalf("bookmarks 应为 2 条，实际 %d: %s", len(out.Bookmarks), body)
+	}
+	for _, b := range out.Bookmarks {
+		if b.URL == "" || b.Title == "" || b.FolderPath != "资料" {
+			t.Fatalf("书签字段缺失或 folderPath 错误: %+v", b)
+		}
+	}
+}
+
+// 历史清理窗口：window=1h 只删最近一小时，window=all 清空剩余。
+func TestHistoryCleanupWindows(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	now := time.Now().Unix()
+	resp, body := e.postJSON(t, "/api/v1/history/batch", map[string]any{
+		"deviceId": "dev-1",
+		"items": []map[string]any{
+			{"url": "https://recent.example.com/1", "title": "最近一", "visitTime": now - 60},
+			{"url": "https://recent.example.com/2", "title": "最近二", "visitTime": now - 1800},
+			{"url": "https://old.example.com/1", "title": "旧一", "visitTime": now - 2*3600},
+			{"url": "https://old.example.com/2", "title": "旧二", "visitTime": now - 3*86400},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("batch status %d: %s", resp.StatusCode, body)
+	}
+	var added struct {
+		Added int `json:"added"`
+	}
+	if err := json.Unmarshal([]byte(body), &added); err != nil || added.Added != 4 {
+		t.Fatalf("应写入 4 条历史，实际 %+v (%s)", added, body)
+	}
+
+	status, body := e.deleteReq(t, "/api/v1/history?window=1h")
+	if status != http.StatusOK {
+		t.Fatalf("清理 1h status %d: %s", status, body)
+	}
+	var del struct {
+		Deleted int64 `json:"deleted"`
+	}
+	if err := json.Unmarshal([]byte(body), &del); err != nil || del.Deleted != 2 {
+		t.Fatalf("window=1h 应删 2 条，实际 %+v (%s)", del, body)
+	}
+
+	var list struct {
+		Total int `json:"total"`
+		Items []struct {
+			URL string `json:"url"`
+		} `json:"items"`
+	}
+	_, body = e.get(t, "/api/v1/history")
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("decode history: %v (%s)", err, body)
+	}
+	if list.Total != 2 {
+		t.Fatalf("保留最近 1 小时应剩 2 条，实际 %d: %s", list.Total, body)
+	}
+	// 语义是「只保留最近 N」，剩下的必须是 recent 开头的记录，旧记录要被删掉
+	for _, it := range list.Items {
+		if !strings.Contains(it.URL, "recent.example.com") {
+			t.Fatalf("window=1h 应只保留最近记录，却出现 %s", it.URL)
+		}
+	}
+
+	status, body = e.deleteReq(t, "/api/v1/history?window=all")
+	if status != http.StatusOK {
+		t.Fatalf("清理 all status %d: %s", status, body)
+	}
+	if err := json.Unmarshal([]byte(body), &del); err != nil || del.Deleted != 2 {
+		t.Fatalf("window=all 应删剩余 2 条，实际 %+v (%s)", del, body)
+	}
+	_, body = e.get(t, "/api/v1/history")
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("decode history: %v (%s)", err, body)
+	}
+	if list.Total != 0 {
+		t.Fatalf("清理 all 后应为 0 条，实际 %d: %s", list.Total, body)
+	}
+}
+
+// 增量拉取排除本机上报：同一 deviceId 不应拉回自己的历史，其他设备应能看到。
+func TestSyncDeltaExcludesOwnDevice(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	if r := e.postForm(t, "/settings/history-sync", url.Values{"enabled": {"1"}}); r.StatusCode != http.StatusFound {
+		t.Fatalf("开启历史同步应 302，实际 %d", r.StatusCode)
+	}
+	const pageURL = "https://own.example.com/page"
+	resp, body := e.postJSON(t, "/api/v1/history/batch", map[string]any{
+		"deviceId": "dev-A",
+		"items": []map[string]any{
+			{"url": pageURL, "title": "本机历史", "visitTime": time.Now().Unix() - 30},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("batch status %d: %s", resp.StatusCode, body)
+	}
+
+	delta := func(deviceID string) []struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	} {
+		resp, body := e.postJSON(t, "/api/v1/sync/delta", map[string]any{
+			"deviceId": deviceID, "histSince": 0, "bmSince": 0,
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("delta(%s) status %d: %s", deviceID, resp.StatusCode, body)
+		}
+		var out struct {
+			HistoryEnabled bool `json:"historyEnabled"`
+			History        []struct {
+				URL   string `json:"url"`
+				Title string `json:"title"`
+			} `json:"history"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatalf("decode delta(%s): %v (%s)", deviceID, err, body)
+		}
+		if !out.HistoryEnabled {
+			t.Fatalf("从设备 %s 拉取时历史同步应为开启: %s", deviceID, body)
+		}
+		return out.History
+	}
+
+	if got := delta("dev-A"); len(got) != 0 {
+		t.Fatalf("同一设备不应拉回自己上报的历史，实际 %+v", got)
+	}
+	other := delta("dev-B")
+	if len(other) != 1 || other[0].URL != pageURL {
+		t.Fatalf("其他设备应看到该条历史，实际 %+v", other)
+	}
+}

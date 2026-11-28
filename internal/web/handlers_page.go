@@ -666,6 +666,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, uid 
 
 func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request, uid int64) {
 	st, _ := s.sync.Status(r.Context(), uid)
+	histEnabled, histRetention, histCount, histNewest, histDevices := s.historySettingsView(r.Context(), uid)
 	s.render(w, "settings", SettingsPage{
 		User:            s.userView(r.Context(), uid),
 		Sync:            syncView(st),
@@ -674,6 +675,12 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request, uid 
 		MaxBytesHuman:   humanSize(s.cfg.Upload.MaxBytes),
 		ActiveNav:       "settings",
 		Flash:           r.URL.Query().Get("msg"),
+
+		HistorySyncEnabled:   histEnabled,
+		HistoryRetentionDays: histRetention,
+		HistoryCount:         histCount,
+		HistoryNewest:        histNewest,
+		Devices:              histDevices,
 	})
 }
 

@@ -326,7 +326,12 @@ function openUrl(url) {
 async function renderSyncState() {
   let stored = {};
   try {
-    stored = await chrome.storage.local.get([STORAGE_LAST_SYNC, STORAGE_HISTORY_CURSOR, STORAGE_AUTH_ERROR]);
+    stored = await chrome.storage.local.get([
+      STORAGE_LAST_SYNC,
+      STORAGE_HISTORY_CURSOR,
+      STORAGE_AUTH_ERROR,
+      STORAGE_SERVER_STATE,
+    ]);
   } catch (err) {
     stored = {};
   }
@@ -337,7 +342,11 @@ async function renderSyncState() {
 
   if (!state.settings) state.settings = await getSettings();
 
-  if (!state.settings.historySync) {
+  const server = stored[STORAGE_SERVER_STATE] || null;
+  if (server && server.historyEnabled === false) {
+    // 服务端（网页设置页）没开历史同步：不上报也不导入，只同步书签
+    els.syncText.textContent = '历史同步：云端未开启（去网页设置页开启）';
+  } else if (!state.settings.historySync) {
     els.syncText.textContent = '历史同步：已关闭（仍可手动同步）';
   } else {
     els.syncText.textContent = '历史同步：每 5 分钟自动';
@@ -350,9 +359,12 @@ async function renderSyncState() {
   const parts = [];
   if (last && last.at) {
     if (last.ok) {
-      parts.push('上次同步 ' + formatTime(last.at) + ' · 新增 ' + (last.sent || 0) + ' 条');
+      parts.push('上次同步 ' + formatTime(last.at) + ' · 上报 ' + (last.sent || 0) + ' 条');
     } else {
       parts.push('上次同步失败 ' + formatTime(last.at) + '：' + (last.error || '未知错误'));
+    }
+    if (last.pullAt) {
+      parts.push('导入 历史 ' + (last.importedHistory || 0) + ' / 书签 ' + (last.importedBookmarks || 0));
     }
   } else {
     parts.push('尚未同步，首次将回溯最近 7 天');
@@ -377,9 +389,13 @@ async function manualSync() {
       toast(res.message || '已有同步任务在运行', 'err');
     } else if (res.ok) {
       if (res.skipped === 'disabled') {
-        toast('历史同步已关闭，已执行手动同步', 'ok');
+        toast('自动同步已关闭，已执行本次手动同步', 'ok');
       } else {
-        toast('已上报 ' + (res.sent || 0) + ' 条历史', 'ok');
+        toast(
+          '上报 ' + (res.sent || 0) + ' 条 · 导入历史 ' + (res.importedHistory || 0) +
+            ' / 书签 ' + (res.importedBookmarks || 0),
+          'ok'
+        );
       }
       setConn('ok', '已连接');
       hideHint(els.pageHint);

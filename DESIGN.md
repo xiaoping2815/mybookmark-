@@ -699,3 +699,55 @@ history_events 按 `HistoryCfg.RetentionMonths`（默认 24 个月）`PruneHisto
 - TestShareFileBoundary（越界下载 403）
 - TestShare* 均验证 requireUser 登录门槛。
 
+
+## 16. 跨端同步（浏览历史 + 书签，2026-11-28 新增）
+
+### 16.1 目标与边界
+浏览器 A 的浏览历史 → 用户网盘 → 浏览器 B 的**本地历史**，使浏览器原生地址栏联想可用；
+书签同样双向流动（网盘为权威）。这是"独立于浏览器本身的外挂同步层"，不依赖浏览器自带同步服务。
+
+不做的部分：**Cookie 同步**。理由：cookie 即登录凭据，落服务器等于扩大泄露面；跨设备/跨 IP 复用
+session 多数会被站点风控直接踢下线；浏览器自带同步（Chrome/Edge/Firefox 账号同步）已覆盖该需求。
+分享通道同样排除浏览历史与 cookie（与剪贴板同级）。
+
+### 16.2 数据归属（严格遵守"用户数据存网盘"）
+| 数据 | 位置 | 说明 |
+| --- | --- | --- |
+| 浏览历史本体 | 网盘 `history/{yyyy-MM}.jsonl` | append-only，权威副本 |
+| 同步开关 / 保留策略 / 设备清单 | 网盘 `prefs.json` | 权威副本，服务端仅缓存 |
+| 书签 | 网盘 `bookmarks.json` | 沿用既有 rev 机制 |
+| 检索索引、设备游标 | SQLite（`history_events`/`sync_devices`/`user_prefs`） | 技术状态，可重建 |
+
+服务端不新增任何"用户内容表"：`history_events` 是网盘 JSONL 的检索索引，删除/重建不影响权威数据。
+
+### 16.3 接口
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | /api/v1/sync/state | 注册设备并返回历史开关、保留天数、双游标 |
+| POST | /api/v1/sync/delta | 返回其他设备上报的历史增量 + 全量书签（含 folderPath） |
+| POST | /api/v1/sync/ack | 导入成功后推进该设备游标 |
+| GET | /api/v1/history | 云端历史列表（管理/调试） |
+| DELETE | /api/v1/history?window=1h\|3h\|1d\|7d\|30d\|all | 保留最近 N，删除更早；all 为清空 |
+
+网页侧：`POST /settings/history-sync`（enabled=1|0）、`POST /settings/history-clear`（window=…）。
+
+### 16.4 开关与清理语义
+- 历史同步**默认关闭**；扩展每轮先读 state，关闭时不上报也不导入历史，仅同步书签。
+- 清理按钮语义统一为「**只保留最近 N**」：1 小时 / 3 小时 / 1 天 / 7 天 / 30 天 / 全部清理。
+  清理同时作用于 SQLite 索引与网盘月文件（空月文件直接删除）。
+
+### 16.5 浏览器能力差异（硬限制）
+| 能力 | Chrome / Edge | Firefox |
+| --- | --- | --- |
+| 写历史 | `history.addUrl({url})`，**无法指定 title/visitTime**，导入项显示为导入时刻 | `addUrl({url,title,visitTime})` 完整还原 |
+| 写书签 | `bookmarks.create` 支持多级文件夹 | 同左 |
+
+因此 Chrome 侧"时间显示为导入时刻"属于预期行为；为避免污染排名，扩展对同一 URL 只导入一次，
+并过滤"导入后 10 分钟内的同 URL 访问"，防止 导入→上报→他端导入 的回声。
+
+### 16.6 扩展实现要点
+- deviceId：首次 `crypto.randomUUID()` 落 storage，随 state/delta/ack 上报；服务端据此排除"自己上报的历史"，避免自我回灌。
+- 书签导入：在「其他书签」下建「我的书签（云同步）」，按 `folderPath` 逐级建目录，`serverId ↔ chromeBookmarkId` 映射；
+  服务端已删除的条目删本地节点，`importing` 标志防回环。
+- 未登录 / Token 失效：记录 authError 并指数退避，不清除游标。
+

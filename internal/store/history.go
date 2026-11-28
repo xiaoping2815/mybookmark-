@@ -17,6 +17,11 @@ type HistoryEvent struct {
 
 // InsertHistory 批量写入历史（按 dedupe_key 去重），返回实际新增条数。
 func (s *Store) InsertHistory(ctx context.Context, userID int64, events []HistoryEvent) (int, error) {
+	return s.InsertHistoryFrom(ctx, userID, "", events)
+}
+
+// InsertHistoryFrom 带设备标识写入历史，便于跨端拉取时排除本机上报的条目。
+func (s *Store) InsertHistoryFrom(ctx context.Context, userID int64, deviceID string, events []HistoryEvent) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -27,8 +32,8 @@ func (s *Store) InsertHistory(ctx context.Context, userID int64, events []Histor
 	for _, e := range events {
 		key := e.URL + "|" + time.Unix(e.VisitTime, 0).UTC().Format("2006-01-02T15:04")
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO history_events
-			(user_id, dedupe_key, url, title, visit_time, source) VALUES (?, ?, ?, ?, ?, ?)`,
-			userID, key, e.URL, e.Title, e.VisitTime, e.Source)
+			(user_id, dedupe_key, url, title, visit_time, source, device_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			userID, key, e.URL, e.Title, e.VisitTime, e.Source, deviceID)
 		if err != nil {
 			return 0, err
 		}

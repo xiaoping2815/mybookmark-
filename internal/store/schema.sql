@@ -168,3 +168,28 @@ CREATE TABLE IF NOT EXISTS share_opens (
     PRIMARY KEY (share_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_share_opens_user ON share_opens(user_id);
+
+-- ── 跨端同步：设备 / 用户偏好 / 书签删除墓碑 ───────────────
+CREATE TABLE IF NOT EXISTS sync_devices (
+    user_id     INTEGER NOT NULL,
+    device_id   TEXT    NOT NULL,
+    name        TEXT    NOT NULL DEFAULT '',
+    platform    TEXT    NOT NULL DEFAULT '',
+    hist_cursor INTEGER NOT NULL DEFAULT 0,
+    bm_cursor   INTEGER NOT NULL DEFAULT 0,
+    last_seen   INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, device_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sync_devices_user ON sync_devices(user_id);
+
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id INTEGER NOT NULL,
+    key     TEXT    NOT NULL,
+    value   TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, key)
+);
+
+
+
+

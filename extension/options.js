@@ -19,6 +19,11 @@ document.addEventListener('DOMContentLoaded', function () {
   ui.status = el('status');
   ui.syncInfo = el('syncInfo');
   ui.resetBtn = el('resetBtn');
+  ui.cloudInfo = el('cloudInfo');
+  ui.cloudWarn = el('cloudWarn');
+  ui.cloudSyncBtn = el('cloudSyncBtn');
+  ui.deviceId = el('deviceId');
+  ui.copyDeviceId = el('copyDeviceId');
   ui.originText = el('originText');
   ui.permState = el('permState');
   ui.authBtn = el('authBtn');
@@ -35,6 +40,8 @@ function bindEvents() {
   ui.testBtn.addEventListener('click', onTest);
   ui.authBtn.addEventListener('click', onAuthorize);
   ui.resetBtn.addEventListener('click', onReset);
+  ui.cloudSyncBtn.addEventListener('click', onCloudSync);
+  ui.copyDeviceId.addEventListener('click', onCopyDeviceId);
   ui.toggleToken.addEventListener('click', toggleTokenVisibility);
   ui.baseUrl.addEventListener('input', refreshPermissionState);
   ui.shortcutLink.addEventListener('click', function (event) {
@@ -50,6 +57,7 @@ async function init() {
   ui.historySync.checked = settings.historySync;
   await refreshPermissionState();
   await renderSyncInfo();
+  await renderCloudInfo();
   if (settings.token) {
     await onTest(true);
   }
@@ -123,6 +131,7 @@ async function onSave() {
     setStatus('设置已保存', 'ok');
     await refreshPermissionState();
     await renderSyncInfo();
+    await renderCloudInfo();
   } catch (err) {
     setStatus('保存失败：' + errText(err), 'err');
   } finally {
@@ -218,8 +227,11 @@ async function renderSyncInfo() {
   const lines = [];
   if (last && last.at) {
     lines.push(last.ok ? '上次同步：成功' : '上次同步：失败');
-    lines.push('时间：' + formatTime(last.at) + ' · 新增 ' + (last.sent || 0) + ' 条');
+    lines.push('时间：' + formatTime(last.at) + ' · 上报 ' + (last.sent || 0) + ' 条');
+    var importLine = describeImport(last);
+    if (importLine) lines.push(importLine);
     if (last.error) lines.push('错误：' + last.error);
+    if (last.warning) lines.push('提示：' + last.warning);
   } else {
     lines.push('上次同步：尚未同步（首次将回溯最近 7 天）');
   }
@@ -227,6 +239,126 @@ async function renderSyncInfo() {
   if (retry && retry.nextAt) lines.push('退避：' + formatTime(retry.nextAt) + ' 后重试');
   ui.syncInfo.textContent = lines.join('\n');
   ui.syncInfo.style.whiteSpace = 'pre-line';
+}
+
+// 云端写回本地的统计口径：历史条数 / 新建书签数 / 删除数 / 跳过数。
+function describeImport(last) {
+  if (!last) return '';
+  var hasHistory = typeof last.importedHistory === 'number';
+  var hasBookmark = typeof last.importedBookmarks === 'number';
+  if (!hasHistory && !hasBookmark) return '';
+  var parts = [];
+  parts.push('历史 ' + (Number(last.importedHistory) || 0) + ' 条');
+  parts.push('书签 ' + (Number(last.importedBookmarks) || 0) + ' 个');
+  if (Number(last.deletedBookmarks) > 0) parts.push('删除 ' + last.deletedBookmarks + ' 个');
+  if (Number(last.skippedBookmarks) > 0) parts.push('已存在跳过 ' + last.skippedBookmarks + ' 个');
+  return '上次导入：' + parts.join(' · ');
+}
+
+// ---------------------------------------------------------------- 云端状态
+
+async function renderCloudInfo() {
+  var stored = {};
+  try {
+    stored = await chrome.storage.local.get([STORAGE_SERVER_STATE, STORAGE_LAST_SYNC, STORAGE_DEVICE_ID]);
+  } catch (err) {
+    stored = {};
+  }
+  var server = stored[STORAGE_SERVER_STATE] || null;
+  var last = stored[STORAGE_LAST_SYNC] || null;
+  var id = typeof stored[STORAGE_DEVICE_ID] === 'string' ? stored[STORAGE_DEVICE_ID] : '';
+  if (!id) {
+    try {
+      id = await getDeviceId();
+    } catch (err) {
+      id = '';
+    }
+  }
+  ui.deviceId.value = id || '';
+
+  var lines = [];
+  if (server && server.at) {
+    lines.push(server.historyEnabled ? '云端历史同步：已开启' : '云端历史同步：未开启');
+    if (Number(server.retentionDays) > 0) lines.push('云端保留窗口：' + server.retentionDays + ' 天');
+    lines.push('状态检查：' + formatTime(server.at));
+    if (Number(server.histCursor) > 0) lines.push('历史游标：' + formatTime(server.histCursor));
+  } else {
+    lines.push('云端历史同步：尚未同步（点「立即同步」获取状态）');
+  }
+  if (last && last.pullAt) {
+    lines.push('最近同步：' + formatTime(last.pullAt));
+    var importLine = describeImport(last);
+    if (importLine) lines.push(importLine);
+    if (last.error) lines.push('错误：' + last.error);
+  } else if (last && last.at) {
+    lines.push('最近同步：' + formatTime(last.at) + '（失败）');
+    if (last.error) lines.push('错误：' + last.error);
+  } else {
+    lines.push('最近同步：尚未同步');
+  }
+  ui.cloudInfo.textContent = lines.join('\n');
+  ui.cloudInfo.style.whiteSpace = 'pre-line';
+
+  if (server && server.historyEnabled === false) {
+    ui.cloudWarn.textContent = '历史同步未开启，请到网页设置页开启（书签同步不受影响）';
+    ui.cloudWarn.className = 'status warn';
+  } else {
+    ui.cloudWarn.textContent = '';
+    ui.cloudWarn.className = 'status warn hidden';
+  }
+}
+
+async function onCloudSync() {
+  ui.cloudSyncBtn.disabled = true;
+  setStatus('正在同步云端数据…', 'warn');
+  try {
+    var res = await chrome.runtime.sendMessage({ type: 'sync-full' });
+    if (!res) {
+      setStatus('后台未响应，请重试', 'err');
+    } else if (res.busy) {
+      setStatus(res.message || '已有同步任务在运行', 'warn');
+    } else if (res.ok) {
+      if (res.skipped === 'disabled') {
+        setStatus('自动同步已关闭，已执行本次手动同步', 'ok');
+      } else {
+        setStatus(
+          '已上报 ' + (res.sent || 0) + ' 条历史，导入 ' + (res.importedHistory || 0) +
+            ' 条历史 / ' + (res.importedBookmarks || 0) + ' 个书签',
+          'ok'
+        );
+      }
+    } else if (res.unauthorized) {
+      setStatus('401 未授权：请检查 API Token', 'err');
+    } else {
+      setStatus('同步失败：' + (res.error || '未知错误'), 'err');
+    }
+  } catch (err) {
+    setStatus('同步失败：' + errText(err), 'err');
+  } finally {
+    ui.cloudSyncBtn.disabled = false;
+    await renderSyncInfo();
+    await renderCloudInfo();
+  }
+}
+
+async function onCopyDeviceId() {
+  var text = String(ui.deviceId.value || '');
+  if (!text) {
+    setStatus('设备 ID 尚未生成', 'warn');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus('设备 ID 已复制', 'ok');
+  } catch (err) {
+    try {
+      ui.deviceId.select();
+      document.execCommand('copy');
+      setStatus('设备 ID 已复制', 'ok');
+    } catch (e2) {
+      setStatus('复制失败，请手动选择', 'err');
+    }
+  }
 }
 
 async function onReset() {

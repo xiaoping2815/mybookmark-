@@ -455,6 +455,26 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
   word-break:break-all;color:var(--ink);user-select:all;
 }
 
+/* 跨端同步：开关 / 分节标题 / 清理按钮组 / 设备表 */
+.sync-switch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px}
+.sync-switch form{margin:0}
+.sub-hd{
+  display:flex;align-items:baseline;gap:8px;margin:18px 0 8px;
+  font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-.005em;
+}
+.sub-hd .muted{font-weight:400}
+.clear-group{gap:8px;margin-bottom:10px}
+.clear-group .btn-sm{white-space:nowrap}
+.dev-table{font-size:13px}
+.dev-table th{padding:7px 10px;font-size:12.5px}
+.dev-table td{padding:7px 10px}
+.dev-table .f-name{max-width:360px}
+.dev-table .w-plat{width:130px;white-space:nowrap;color:var(--ink-2)}
+.dev-empty{
+  margin:0;padding:10px 12px;background:var(--bg);
+  border:1px dashed var(--line);border-radius:var(--radius);
+}
+
 /* ── 登录页（独立页面，无 layout）────────────────────── */
 .auth{
   min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);

@@ -52,6 +52,77 @@
   </section>
 
   <section class="card panel">
+    <div class="panel-hd"><h3>跨端同步</h3><span class="muted">浏览器扩展 · 历史与书签</span></div>
+
+    <div class="sync-switch">
+      <span class="tag2 {{if .HistorySyncEnabled}}t-green{{else}}t-gold{{end}}">{{if .HistorySyncEnabled}}历史同步已开启{{else}}历史同步已关闭{{end}}</span>
+      <form method="post" action="/settings/history-sync" class="inline-form">
+        <input type="hidden" name="enabled" value="{{if .HistorySyncEnabled}}0{{else}}1{{end}}">
+        <button type="submit" class="btn {{if .HistorySyncEnabled}}btn-danger{{else}}btn-p{{end}}">{{if .HistorySyncEnabled}}关闭历史同步{{else}}开启历史同步{{end}}</button>
+      </form>
+    </div>
+    <p class="muted">默认关闭。开启后浏览器扩展才会同步浏览历史（存在你的网盘里，可跨设备查看与恢复）；关闭后扩展只同步书签，不再上报历史。</p>
+
+    <h4 class="sub-hd">同步概况</h4>
+    <div class="kv">
+      <div class="kv-row"><span class="k">保留天数</span><span class="v">{{.HistoryRetentionDays}} 天</span></div>
+      <div class="kv-row"><span class="k">云端历史条数</span><span class="v"><code>{{.HistoryCount}}</code> 条</span></div>
+      <div class="kv-row"><span class="k">最近记录时间</span><span class="v">{{.HistoryNewest}}</span></div>
+    </div>
+
+    <h4 class="sub-hd">清理云端历史<span class="muted">删除后不可恢复</span></h4>
+    <p class="muted">每个按钮表示「只保留最近这段时间」，更早的云端历史会被删除；清理会同时更新索引与你网盘上的历史文件。</p>
+    <div class="row-line clear-group">
+      <form method="post" action="/settings/history-clear" class="inline-form">
+        <input type="hidden" name="window" value="1h">
+        <button type="submit" class="btn btn-sm">只留最近 1 小时</button>
+      </form>
+      <form method="post" action="/settings/history-clear" class="inline-form">
+        <input type="hidden" name="window" value="3h">
+        <button type="submit" class="btn btn-sm">只留最近 3 小时</button>
+      </form>
+      <form method="post" action="/settings/history-clear" class="inline-form">
+        <input type="hidden" name="window" value="1d">
+        <button type="submit" class="btn btn-sm">只留最近 1 天</button>
+      </form>
+      <form method="post" action="/settings/history-clear" class="inline-form">
+        <input type="hidden" name="window" value="7d">
+        <button type="submit" class="btn btn-sm">只留最近 7 天</button>
+      </form>
+      <form method="post" action="/settings/history-clear" class="inline-form" data-confirm="确定只保留最近 30 天的云端历史？更早的记录会被删除，无法恢复。">
+        <input type="hidden" name="window" value="30d">
+        <button type="submit" class="btn btn-sm btn-danger">只留最近 30 天</button>
+      </form>
+      <form method="post" action="/settings/history-clear" class="inline-form" data-confirm="确定清理全部云端历史？所有设备的浏览历史都会被删除，且无法恢复。">
+        <input type="hidden" name="window" value="all">
+        <button type="submit" class="btn btn-sm btn-danger">全部清理</button>
+      </form>
+    </div>
+
+    <h4 class="sub-hd">设备<span class="muted">安装扩展并登录后出现，最多展示最近活跃的设备</span></h4>
+    {{if .Devices}}
+    <div class="table-wrap">
+      <table class="table dev-table">
+        <thead>
+          <tr><th>设备名称</th><th class="w-plat">平台</th><th class="w-time">最近活跃</th></tr>
+        </thead>
+        <tbody>
+          {{range .Devices}}
+          <tr>
+            <td class="f-name">{{.Name}}{{if .Current}} <span class="tag2 t-blue">本机</span>{{end}}</td>
+            <td>{{if .Platform}}{{.Platform}}{{else}}—{{end}}</td>
+            <td class="w-time">{{.LastSeen}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted dev-empty">暂无设备（安装扩展并登录后出现）</p>
+    {{end}}
+  </section>
+
+  <section class="card panel">
     <div class="panel-hd"><h3>导入 / 导出</h3><span class="muted">Chrome / Firefox / Edge 通用</span></div>
     <div class="row-line">
       <form class="inline-form" method="post" action="/import" enctype="multipart/form-data">
