@@ -208,10 +208,12 @@ func (s *Server) apiDeleteFolder(w http.ResponseWriter, r *http.Request, uid int
 }
 
 type historyItem struct {
-	URL       string `json:"url"`
-	Title     string `json:"title"`
-	VisitTime int64  `json:"visitTime"`
-	Source    string `json:"source"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	// Chrome 的 lastVisitTime 是浮点毫秒（如 1795248470859.733），必须用 float64 接收，
+	// 否则 json 会因精度/类型不匹配整批拒绝（表现为 invalid json）。
+	VisitTime float64 `json:"visitTime"`
+	Source    string  `json:"source"`
 }
 
 func (s *Server) apiHistoryBatch(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -232,7 +234,7 @@ func (s *Server) apiHistoryBatch(w http.ResponseWriter, r *http.Request, uid int
 		if !strings.HasPrefix(it.URL, "http://") && !strings.HasPrefix(it.URL, "https://") {
 			continue
 		}
-		vt := it.VisitTime
+		vt := int64(it.VisitTime)
 		if vt > 1e12 { // 毫秒 → 秒
 			vt /= 1000
 		}

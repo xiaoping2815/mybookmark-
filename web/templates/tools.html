@@ -23,31 +23,34 @@
     </article>
     {{end}}
 
-    <article class="tool-card tool-add">
-      <form method="post" action="/tools" class="tool-form">
-        <h3 class="tool-form-tt">添加工具</h3>
-        <div class="fld">
-          <label class="lb" for="tool-name">名称</label>
-          <input class="ipt" id="tool-name" name="name" type="text" required maxlength="40" placeholder="例如 内部 Wiki" autocomplete="off">
-        </div>
-        <div class="fld">
-          <label class="lb" for="tool-url">URL</label>
-          <input class="ipt" id="tool-url" name="url" type="text" required placeholder="https://example.com/" inputmode="url" autocomplete="off">
-        </div>
-        <div class="fld">
-          <label class="lb" for="tool-icon">图标 <i>可选，一个 emoji</i></label>
-          <input class="ipt" id="tool-icon" name="icon" type="text" maxlength="8" placeholder="🔗" autocomplete="off">
-        </div>
-        <button type="submit" class="btn btn-p">添加工具</button>
-      </form>
-    </article>
   </div>
+
+  <section class="card panel tool-add-panel">
+    <div class="panel-hd"><h3>添加工具</h3><span class="muted">名称与网址必填，图标可留空</span></div>
+    <form method="post" action="/tools" class="tool-form">
+      <div class="fld fld-name">
+        <label class="lb" for="tool-name">名称</label>
+        <input class="ipt" id="tool-name" name="name" type="text" required maxlength="40" placeholder="例如 内部 Wiki" autocomplete="off">
+      </div>
+      <div class="fld fld-url">
+        <label class="lb" for="tool-url">URL</label>
+        <input class="ipt" id="tool-url" name="url" type="text" required placeholder="https://example.com/" inputmode="url" autocomplete="off">
+      </div>
+      <div class="fld fld-icon">
+        <label class="lb" for="tool-icon">图标</label>
+        <input class="ipt" id="tool-icon" name="icon" type="text" maxlength="8" placeholder="🔗" autocomplete="off">
+      </div>
+      <div class="fld fld-sub">
+        <button type="submit" class="btn btn-p">添加工具</button>
+      </div>
+    </form>
+  </section>
 
   {{if not .Tools}}
   <div class="empty">
     <div class="empty-ic">🧰</div>
     <p class="empty-tt">还没有自定义工具</p>
-    <p class="muted">用右侧表单添加常用入口，例如内部 Wiki、监控面板。</p>
+    <p class="muted">用下方表单添加常用入口，例如内部 Wiki、监控面板。</p>
   </div>
   {{end}}
 </div>

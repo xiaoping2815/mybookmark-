@@ -341,7 +341,8 @@ async function pushHistory(settings) {
       return {
         url: item.url,
         title: item.title || item.url,
-        visitTime: item.lastVisitTime,
+        // lastVisitTime 是浮点毫秒，取整后再报，避免服务端拒绝带小数的数字
+        visitTime: Math.round(Number(item.lastVisitTime) || 0),
         source: 'extension',
       };
     });

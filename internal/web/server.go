@@ -2,6 +2,7 @@
 package web
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha1"
@@ -181,6 +182,24 @@ func (s *Server) Router() http.Handler {
 	return s.withCommon(mux)
 }
 
+// statusRecorder 记录响应状态码，供 4xx 诊断日志使用。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
 // withCommon 添加日志、恢复、安全响应头与 gzip 协商。
 func (s *Server) withCommon(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -192,6 +211,23 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 			}
 			s.log.Debug("request", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
 		}()
+		// 4xx 诊断：把失败的 /api 请求（方法/路径/类型/请求体前缀）记到日志，便于定位客户端契约问题。
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		var bodyPeek []byte
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			if b, err := io.ReadAll(io.LimitReader(r.Body, 512)); err == nil {
+				bodyPeek = b
+				r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(b), r.Body))
+			}
+		}
+		defer func() {
+			if rec.status >= 400 && strings.HasPrefix(r.URL.Path, "/api/") {
+				s.log.Warn("api 4xx", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+					"ctype", r.Header.Get("Content-Type"), "body", string(bodyPeek))
+			}
+		}()
+		w = rec
+
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "SAMEORIGIN")

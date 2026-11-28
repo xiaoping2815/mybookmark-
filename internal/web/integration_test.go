@@ -1965,3 +1965,26 @@ func TestSyncDeltaExcludesOwnDevice(t *testing.T) {
 		t.Fatalf("其他设备应看到该条历史，实际 %+v", other)
 	}
 }
+
+// 回归：Chrome 的 lastVisitTime 是浮点毫秒（1795248470859.733），服务端曾因 int64 反序列化失败
+// 整批拒绝并返回 invalid json。这里固定住「浮点毫秒也能入库且折算成秒」的契约。
+func TestHistoryBatchAcceptsFloatVisitTime(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	ms := float64(time.Now().UnixMilli()) - 500.0 // 带小数，模拟 Chrome
+	resp, body := e.postJSON(t, "/api/v1/history/batch", map[string]any{
+		"items": []map[string]any{
+			{"url": "https://float.example.com/a", "title": "浮点时间", "visitTime": ms, "source": "extension"},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("浮点 visitTime 应被接受，实际 %d: %s", resp.StatusCode, body)
+	}
+	var added struct {
+		Added int `json:"added"`
+	}
+	if err := json.Unmarshal([]byte(body), &added); err != nil || added.Added != 1 {
+		t.Fatalf("应写入 1 条，实际 %+v (%s)", added, body)
+	}
+}

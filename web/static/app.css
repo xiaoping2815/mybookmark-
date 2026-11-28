@@ -435,8 +435,19 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .tool-card form{margin:0}
 .tool-add{grid-column:span 1;background:var(--panel)}
 .tool-form-tt{font-size:14px;font-weight:600;margin-bottom:4px}
-.tool-form .fld{margin-bottom:12px}
-.tool-form .btn{width:100%}
+/* 添加工具：整行面板布局，名称/图标定宽、URL 自适应伸展，避免挤在窄卡片里 */
+.tool-add-panel{margin-top:14px}
+.tool-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.tool-form .fld{margin-bottom:0}
+.tool-form .fld-name{flex:0 1 220px;min-width:150px}
+.tool-form .fld-url{flex:1 1 360px;min-width:240px}
+.tool-form .fld-icon{flex:0 1 96px;min-width:76px}
+.tool-form .fld-sub{flex:0 0 auto}
+.tool-form .btn{width:auto}
+@media (max-width:640px){
+  .tool-form .fld{flex:1 1 100%}
+  .tool-form .fld-sub,.tool-form .btn{width:100%}
+}
 
 /* ── 设置 ───────────────────────────────────────────── */
 .settings .panel{max-width:880px}
