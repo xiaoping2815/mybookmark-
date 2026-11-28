@@ -373,7 +373,8 @@ async function collectVisits(startTime, endTime, budget) {
 
   while (windowStart < endTime && out.length < budget) {
     const windowEnd = Math.min(windowStart + span, endTime);
-    const items = await chrome.history.search({
+    // text 是必填字段（可传空串表示不限关键词），漏掉会直接抛 Missing required property 'text'
+    const items = await searchHistory({
       startTime: windowStart,
       endTime: windowEnd,
       maxResults: MAX_RESULTS,
@@ -508,11 +509,19 @@ async function importHistory(items, summary) {
   return result;
 }
 
+// 统一的 history.search 封装：text 是 Chrome 的必填字段（可空串），
+// 直接传对象漏掉它会抛 "Missing required property 'text'"，这里强制补齐。
+function searchHistory(query) {
+  const q = Object.assign({ text: '', maxResults: 100 }, query || {});
+  if (typeof q.text !== 'string') q.text = '';
+  return chrome.history.search(q);
+}
+
 // 精确比对：chrome.history.search 的 text 是模糊匹配，必须逐条比较 url 原文。
 // startTime: 0 表示不限时间（默认只搜最近 24 小时，老链接会被误判成「本地没有」）。
 async function localHistoryHas(url) {
   try {
-    const hits = await chrome.history.search({ text: url, startTime: 0, maxResults: 5 });
+    const hits = await searchHistory({ text: url, startTime: 0, maxResults: 5 });
     for (let i = 0; i < hits.length; i += 1) {
       if (hits[i] && hits[i].url === url) return true;
     }
