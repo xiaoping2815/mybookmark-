@@ -966,6 +966,158 @@
       });
   }
 
+  // ── 分享书签：快捷按钮 + 右键菜单 ──────────────────────
+  function shareBookmark(id, name) {
+    var fd = new FormData();
+    fd.append('kind', 'bookmark');
+    fd.append('bookmark_id', id);
+    fd.append('ajax', '1');
+    jsonFetch('/shares/create', { method: 'POST', body: fd }).then(function (res) {
+      openShareDialog(res.url, res.password, name);
+    }).catch(function (err) {
+      toast('分享失败：' + (err.message || '未知错误'), true);
+    });
+  }
+
+  function openShareDialog(url, pw, name) {
+    var dlg = $('#bm-share-dialog');
+    if (!dlg) {
+      dlg = el('dialog', { class: 'modal', id: 'bm-share-dialog' });
+      dlg.appendChild(el('div', { class: 'dlg' }, [
+        el('h3', { text: '分享链接已创建' }),
+        el('p', { class: 'muted', id: 'bm-share-name' }),
+        el('div', { class: 'share-field' }, [
+          el('span', { class: 'share-k', text: '链接' }),
+          el('input', { class: 'ipt', id: 'bm-share-url', readonly: 'readonly' }),
+          el('button', { type: 'button', class: 'btn btn-sm', id: 'bm-share-copy-url', text: '复制' })
+        ]),
+        el('div', { class: 'share-field' }, [
+          el('span', { class: 'share-k', text: '密码' }),
+          el('input', { class: 'ipt', id: 'bm-share-pw', readonly: 'readonly' }),
+          el('button', { type: 'button', class: 'btn btn-sm', id: 'bm-share-copy-pw', text: '复制' })
+        ]),
+        el('p', { class: 'muted share-tip', text: '接收方需先用百度网盘登录本站；默认密码可随时在「我的分享」里重置或停用。' }),
+        el('div', { class: 'foot' }, [
+          el('a', { class: 'btn', href: '/shares', text: '管理我的分享' }),
+          el('button', { type: 'button', class: 'btn btn-p', id: 'bm-share-done', text: '完成' })
+        ])
+      ]));
+      document.body.appendChild(dlg);
+      dlg.addEventListener('click', function (e) {
+        if (e.target === dlg || e.target.id === 'bm-share-done') { dlg.close(); return; }
+        if (e.target.id === 'bm-share-copy-url') {
+          copyText($('#bm-share-url').value).then(function () { toast('链接已复制'); })
+            .catch(function () { toast('复制失败，请手动选择', true); });
+          return;
+        }
+        if (e.target.id === 'bm-share-copy-pw') {
+          copyText($('#bm-share-pw').value).then(function () { toast('密码已复制'); })
+            .catch(function () { toast('复制失败，请手动选择', true); });
+        }
+      });
+    }
+    $('#bm-share-name').textContent = name || '';
+    $('#bm-share-url').value = url;
+    $('#bm-share-pw').value = pw;
+    if (typeof dlg.showModal === 'function') { dlg.showModal(); }
+  }
+
+  function initShareBookmark() {
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-share-bm]');
+      if (!btn) { return; }
+      e.preventDefault();
+      e.stopPropagation();
+      shareBookmark(btn.getAttribute('data-share-bm'), btn.getAttribute('data-share-name') || '');
+    });
+  }
+
+  // 书签右键菜单：打开 / 分享 / 编辑 / 复制链接 / 收藏 / 删除
+  function initRowContextMenu() {
+    var menu = null;
+    function closeMenu() {
+      if (menu) { menu.remove(); menu = null; }
+    }
+    document.addEventListener('contextmenu', function (e) {
+      var row = e.target.closest('.row, .bcard');
+      if (!row) { return; }
+      var shareBtn = row.querySelector('[data-share-bm]');
+      if (!shareBtn) { return; }
+      e.preventDefault();
+      closeMenu();
+      var ed = row.querySelector('[data-edit-bookmark]');
+      var del = row.querySelector('form[action$="/delete"]');
+      var fav = row.querySelector('form[action$="/favorite"]');
+      var openA = row.querySelector('a.tt');
+      menu = el('div', { class: 'ctx-menu', role: 'menu' });
+      function item(label, act, danger) {
+        var b = el('button', { type: 'button', class: 'ctx-item' + (danger ? ' danger' : ''), role: 'menuitem' }, [label]);
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenu(); act(); });
+        menu.appendChild(b);
+      }
+      item('打开链接', function () { if (openA) { window.open(openA.href, '_blank', 'noopener'); } });
+      item('分享', function () { shareBtn.click(); });
+      item('编辑', function () { if (ed) { ed.click(); } });
+      item('复制链接', function () {
+        if (!openA) { return; }
+        copyText(openA.href).then(function () { toast('链接已复制'); })
+          .catch(function () { toast('复制失败', true); });
+      });
+      if (fav) { item('收藏 / 取消收藏', function () { fav.submit(); }); }
+      item('删除', function () {
+        if (!del) { return; }
+        if (del.requestSubmit) { del.requestSubmit(); } else { del.submit(); }
+      }, true);
+      document.body.appendChild(menu);
+      var maxX = window.innerWidth - 190;
+      var maxY = window.innerHeight - (menu.offsetHeight || 220) - 8;
+      menu.style.left = Math.max(8, Math.min(e.clientX, maxX)) + 'px';
+      menu.style.top = Math.max(8, Math.min(e.clientY, maxY)) + 'px';
+    }, true);
+    document.addEventListener('click', closeMenu);
+    document.addEventListener('scroll', closeMenu, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); } });
+  }
+
+  // 表格内「管理」下拉：表格容器 overflow 会裁剪绝对定位菜单，改为视口 fixed 定位
+  function initRowMoreMenus() {
+    document.addEventListener('toggle', function (e) {
+      var d = e.target;
+      if (!d || !d.classList || !d.classList.contains('row-more') || !d.open) { return; }
+      var body = d.querySelector('.row-more-body');
+      var summary = d.querySelector('summary');
+      if (!body || !summary) { return; }
+      body.style.position = 'fixed';
+      var r = summary.getBoundingClientRect();
+      var w = body.offsetWidth || 210;
+      var h = body.offsetHeight || 180;
+      var left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+      var top = r.bottom + 6;
+      if (top + h > window.innerHeight - 8) {
+        top = Math.max(8, r.top - h - 6);
+      }
+      body.style.left = left + 'px';
+      body.style.right = 'auto';
+      body.style.top = top + 'px';
+    }, true);
+    document.addEventListener('click', function (e) {
+      var opened = Array.prototype.slice.call(document.querySelectorAll('details.row-more[open]'));
+      if (!opened.length) { return; }
+      var inside = e.target.closest('.row-more');
+      if (inside) {
+        if (e.target.closest('.row-more-body') && e.target.closest('button')) {
+          setTimeout(function () { inside.open = false; }, 0);
+        }
+        return;
+      }
+      opened.forEach(function (d) { d.open = false; });
+    });
+    document.addEventListener('scroll', function () {
+      Array.prototype.slice.call(document.querySelectorAll('details.row-more[open]'))
+        .forEach(function (d) { d.open = false; });
+    }, true);
+  }
+
   // ── 启动 ────────────────────────────────────────────────
   function init() {
     markNav();
@@ -983,6 +1135,9 @@
     initClipboard();
     initPageSize();
     initAutofill();
+    initShareBookmark();
+    initRowContextMenu();
+    initRowMoreMenus();
   }
 
   if (document.readyState === 'loading') {

@@ -605,3 +605,22 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .ext-dl[open]>summary{background:var(--fill);color:var(--primary)}
 .ext-dl-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:300px;display:flex;flex-direction:column;gap:8px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.10)}
 .ext-dl-note{font-size:12px;line-height:1.7;margin:0}
+
+/* ── 分享弹窗与右键菜单（书签分享入口）────────────────── */
+.share-field{display:flex;align-items:center;gap:8px;margin:10px 0}
+.share-field .share-k{flex:none;width:34px;font-size:12.5px;color:var(--ink-3)}
+.share-field .ipt{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.share-tip{margin:6px 0 0;font-size:12px;line-height:1.5}
+
+.ctx-menu{
+  position:fixed;z-index:400;min-width:160px;padding:5px;display:flex;flex-direction:column;gap:2px;
+  background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);
+}
+.ctx-item{
+  display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:7px;
+  background:transparent;color:var(--ink);font-size:13.5px;cursor:pointer;
+}
+.ctx-item:hover{background:var(--bg)}
+.ctx-item.danger{color:#c0392b}
+.ctx-item.danger:hover{background:#fdf0ee}
+

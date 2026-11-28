@@ -79,6 +79,9 @@
       data-bm-fav="{{if .Favorite}}1{{end}}"
       data-bm-folderid="{{.FolderID}}">✎</button>
     <a class="a" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="新标签打开" aria-label="打开">⧉</a>
+    <button type="button" class="a" title="分享这个书签（生成带密码的链接）" aria-label="分享"
+      data-share-bm="{{.ID}}"
+      data-share-name="{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}">⤴</button>
     <form method="post" action="/bookmarks/{{.ID}}/delete" data-confirm="删除书签「{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}」？此操作不可撤销。">
       <button type="submit" class="a a-del" title="删除" aria-label="删除">🗑</button>
     </form>
@@ -104,6 +107,9 @@
       <button type="submit" class="a{{if .Favorite}} star{{end}}" title="{{if .Favorite}}取消收藏{{else}}收藏{{end}}">{{if .Favorite}}★{{else}}☆{{end}}</button>
     </form>
     <a class="a" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="新标签打开">⧉</a>
+    <button type="button" class="a" title="分享这个书签" aria-label="分享"
+      data-share-bm="{{.ID}}"
+      data-share-name="{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}">⤴</button>
     <form method="post" action="/bookmarks/{{.ID}}/delete" data-confirm="删除书签「{{if .Title}}{{.Title}}{{else}}{{.URL}}{{end}}」？">
       <button type="submit" class="a a-del" title="删除">🗑</button>
     </form>

@@ -1591,3 +1591,100 @@ func testFilesDir(t *testing.T, e *env) (string, error) {
 }
 
 // testFilesDir 返回测试用户的网盘 files 目录。
+
+// 书签分享：AJAX 创建 → 密码门 → 正确密码进入 → 接收方记录。
+func TestShareBookmarkFlow(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	payload, _ := json.Marshal(map[string]any{"url": "https://bm-share.example.com/x", "title": "单条分享", "tags": []string{}})
+	resp, err := e.nc.Post(e.srv.URL+"/api/v1/bookmarks", "application/json", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("create bookmark: %v", err)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	if created.ID == "" {
+		t.Fatal("书签创建失败，无 ID")
+	}
+
+	// AJAX 创建分享：应返回 JSON（url + password）
+	fd := url.Values{"kind": {"bookmark"}, "bookmark_id": {created.ID}, "ajax": {"1"}}
+	res, err := e.nc.PostForm(e.srv.URL+"/shares/create", fd)
+	if err != nil {
+		t.Fatalf("share create: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("AJAX 创建分享应 200，实际 %d: %s", res.StatusCode, b)
+	}
+	var out struct {
+		URL      string `json:"url"`
+		Password string `json:"password"`
+		Slug     string `json:"slug"`
+	}
+	json.NewDecoder(res.Body).Decode(&out)
+	if out.URL == "" || out.Password == "" || out.Slug == "" {
+		t.Fatalf("AJAX 响应缺少字段: %+v", out)
+	}
+
+	// 未登录访问分享页 → 302 /login
+	anon := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+	noAuth, err := anon.Get(e.srv.URL + "/s/" + out.Slug)
+	if err != nil {
+		t.Fatalf("anon get: %v", err)
+	}
+	noAuth.Body.Close()
+	if noAuth.StatusCode != http.StatusFound || !strings.Contains(noAuth.Header.Get("Location"), "/login") {
+		t.Fatalf("未登录分享页应 302 /login，实际 %d %s", noAuth.StatusCode, noAuth.Header.Get("Location"))
+	}
+
+	// 登录但无密码 cookie → 密码门
+	_, gate := e.get(t, "/s/"+out.Slug)
+	if !strings.Contains(gate, "分享密码") {
+		t.Fatalf("应显示密码门，实际片段: %.200s", gate)
+	}
+
+	// 密码错误 → 302 带 msg
+	bad := e.postForm(t, "/s/"+out.Slug, url.Values{"pw": {"WRONG1"}})
+	if bad.StatusCode != http.StatusFound || !strings.Contains(bad.Header.Get("Location"), "msg=") {
+		t.Fatalf("错误密码应被拒，实际 %d %s", bad.StatusCode, bad.Header.Get("Location"))
+	}
+
+	// 正确密码 → 302，随后带 cookie 访问能看到书签
+	good := e.postForm(t, "/s/"+out.Slug, url.Values{"pw": {out.Password}})
+	if good.StatusCode != http.StatusFound {
+		t.Fatalf("正确密码应 302，实际 %d", good.StatusCode)
+	}
+	_, body := e.get(t, "/s/"+out.Slug)
+	if !strings.Contains(body, "单条分享") && !strings.Contains(body, "bm-share.example.com") {
+		t.Fatalf("分享页未展示书签内容: %.300s", body)
+	}
+
+	// 接收方「分享给我」应记录该条
+	uids, _ := e.st.AllUserIDs(context.Background())
+	received, _ := e.st.ListReceived(context.Background(), uids[0])
+	found := false
+	for _, r := range received {
+		if r.Kind == "bookmark" && r.Ref == created.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("分享给我未记录书签分享: %+v", received)
+	}
+
+	// 不存在的 bookmark_id 应被拒
+	res2, err := e.nc.PostForm(e.srv.URL+"/shares/create", url.Values{"kind": {"bookmark"}, "bookmark_id": {"nope"}, "ajax": {"1"}})
+	if err != nil {
+		t.Fatalf("bad id share: %v", err)
+	}
+	res2.Body.Close()
+	if res2.StatusCode != http.StatusBadRequest {
+		t.Fatalf("无效书签应 400，实际 %d", res2.StatusCode)
+	}
+}

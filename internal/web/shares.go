@@ -162,48 +162,76 @@ type SharesPage struct {
 // 剪贴板不支持分享：不接受其他 kind。
 func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request, uid int64) {
 	if err := r.ParseForm(); err != nil {
-		s.redirectShares(w, r, "表单解析失败")
+		s.shareCreateFail(w, r, "表单解析失败")
 		return
 	}
 	kind := r.PostFormValue("kind")
-	ref := strings.TrimSpace(r.PostFormValue("ref"))
-	if kind != "tag" && kind != "file" {
-		s.redirectShares(w, r, "分享类型无效")
+	if kind != "tag" && kind != "file" && kind != "bookmark" {
+		s.shareCreateFail(w, r, "分享类型无效")
 		return
 	}
-	if kind == "tag" {
+	var ref string
+	switch kind {
+	case "tag":
 		ref = strings.TrimSpace(r.PostFormValue("tag_name"))
-	} else {
+	case "file":
 		ref = strings.TrimSpace(r.PostFormValue("file_ref"))
+	case "bookmark":
+		ref = strings.TrimSpace(r.PostFormValue("bookmark_id"))
 	}
 	if ref == "" {
-		s.redirectShares(w, r, "分享内容不能为空")
+		s.shareCreateFail(w, r, "分享内容不能为空")
 		return
 	}
-	if kind == "tag" {
+	switch kind {
+	case "tag":
 		ok, err := s.st.ShareTagOwned(r.Context(), uid, ref)
 		if err != nil || !ok {
-			s.redirectShares(w, r, "标签不存在")
+			s.shareCreateFail(w, r, "标签不存在")
 			return
 		}
-	} else {
+	case "file":
 		_, _, _, _, _, filesDir, err := s.sync.Paths(r.Context(), uid)
 		if err != nil {
-			s.redirectShares(w, r, "读取网盘目录失败")
+			s.shareCreateFail(w, r, "读取网盘目录失败")
 			return
 		}
 		if !underRoot(filesDir, ref) {
-			s.redirectShares(w, r, "只能分享网盘「全部文件」里的资源")
+			s.shareCreateFail(w, r, "只能分享网盘「全部文件」里的资源")
+			return
+		}
+	case "bookmark":
+		if _, err := s.st.GetBookmark(r.Context(), uid, ref); err != nil {
+			s.shareCreateFail(w, r, "书签不存在或已删除")
 			return
 		}
 	}
 	pw := genSharePassword()
-	if _, err := s.st.CreateShare(r.Context(), uid, kind, ref, genSlug(), pw); err != nil {
+	slug := genSlug()
+	if _, err := s.st.CreateShare(r.Context(), uid, kind, ref, slug, pw); err != nil {
 		s.log.Error("create share", "err", err)
-		s.redirectShares(w, r, "创建失败")
+		s.shareCreateFail(w, r, "创建失败")
+		return
+	}
+	if r.PostFormValue("ajax") == "1" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"slug":     slug,
+			"password": pw,
+			"url":      strings.TrimSuffix(s.cfg.Server.BaseURL, "/") + "/s/" + slug,
+		})
 		return
 	}
 	s.redirectShares(w, r, "分享已创建，链接和密码见列表")
+}
+
+// shareCreateFail AJAX 请求返回 JSON 错误，普通表单回跳 /shares 并带提示。
+func (s *Server) shareCreateFail(w http.ResponseWriter, r *http.Request, msg string) {
+	if r.PostFormValue("ajax") == "1" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+		return
+	}
+	s.redirectShares(w, r, msg)
 }
 
 func (s *Server) redirectShares(w http.ResponseWriter, r *http.Request, msg string) {
@@ -307,16 +335,27 @@ func (s *Server) handleShareView(w http.ResponseWriter, r *http.Request, uid int
 		"Slug": slug, "Kind": sh.Kind, "Ref": sh.Ref,
 		"OwnerName": ownerName, "BaseURL": strings.TrimSuffix(s.cfg.Server.BaseURL, "/"),
 	}
-	if sh.Kind == "tag" {
-		items, err := s.st.ListBookmarksByTag(r.Context(), sh.UserID, sh.Ref)
-		if err != nil {
-			http.Error(w, "读取失败", http.StatusInternalServerError)
-			return
-		}
-		rows := make([]BookmarkView, 0, len(items))
-		for _, it := range items {
+	if sh.Kind == "tag" || sh.Kind == "bookmark" {
+		rows := make([]BookmarkView, 0, 8)
+		if sh.Kind == "tag" {
+			items, err := s.st.ListBookmarksByTag(r.Context(), sh.UserID, sh.Ref)
+			if err != nil {
+				http.Error(w, "读取失败", http.StatusInternalServerError)
+				return
+			}
+			for _, it := range items {
+				rows = append(rows, BookmarkView{
+					ID: it.ID, Title: it.Title, URL: it.URL, Description: it.Description,
+				})
+			}
+		} else {
+			bm, err := s.st.GetBookmark(r.Context(), sh.UserID, sh.Ref)
+			if err != nil {
+				http.Error(w, "该书签已被分享者删除", http.StatusNotFound)
+				return
+			}
 			rows = append(rows, BookmarkView{
-				ID: it.ID, Title: it.Title, URL: it.URL, Description: it.Description,
+				ID: bm.ID, Title: bm.Title, URL: bm.URL, Description: bm.Description,
 			})
 		}
 		data["Items"] = rows
