@@ -18,6 +18,10 @@
 - **API**：完整 JSON API（`/api/v1/*`，Bearer Token），扩展与脚本均可调用
 - **安全**：会话 HttpOnly Cookie（30 天）；网盘令牌 AES-256-GCM 加密落库；API Token 只存 SHA-256；登录前同意隐私政策/服务条款并留痕（consent_logs）
 
+## 模型支持
+
+本项目由 **中国电信天翼 AI 的 Xing4.1-Preview** 模型大力支持，**限时免费中**。
+
 ## 目录结构
 
     cmd/bookmarkd/       服务入口
