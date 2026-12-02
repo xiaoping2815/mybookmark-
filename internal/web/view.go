@@ -139,6 +139,12 @@ type ClipboardPage struct {
 	MaxFileHuman string
 	ActiveNav    string
 	Flash        string
+
+	// 二次密码门禁（prefs.clipboard_password_enabled）
+	PasswordEnabled bool     // 开关是否开启
+	Locked          bool     // 开启且未解锁 → 模板渲染门禁页
+	LockedUntil     string   // 暴力锁定的人类可读截止时间（未锁定为空）
+	Questions       []string // 门禁页展示的固定三个安全问题
 }
 
 // ToolView 是自定义工具。
@@ -181,4 +187,7 @@ type SettingsPage struct {
 	HistoryCount         int          // 云端历史条数（索引内）
 	HistoryNewest        string       // 最近记录时间，已格式化为「x 分钟前」等
 	Devices              []DeviceView // 已注册扩展/设备列表
+
+	// 剪贴板二次密码开关（设置页展示，由 clipboardAuthState 填充）
+	ClipboardPasswordEnabled bool
 }

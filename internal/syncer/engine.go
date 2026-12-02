@@ -292,8 +292,10 @@ func (e *Engine) pushLocked(ctx context.Context, userID int64, force bool) error
 	// 工具栏（与远端合并，避免覆盖别的设备新增的工具）
 	e.pushTools(ctx, token, userID, toolsPath)
 
-	// 剪贴板（同上）
-	e.pushClipboard(ctx, token, userID, cbPath)
+	// 剪贴板（同上；敏感字段在写网盘前加密，网盘侧只存密文）
+	if err := e.pushClipboard(ctx, token, userID, cbPath); err != nil {
+		return err
+	}
 
 	// 当月浏览历史（JSONL）
 	if err := e.pushHistory(ctx, token, userID, histDir); err != nil {
@@ -621,10 +623,12 @@ func (e *Engine) pushTools(ctx context.Context, token string, userID int64, tool
 }
 
 // pushClipboard 与远端 clipboard.json 按 id 合并后上传（按时间倒序保留最近 100 条）。
-func (e *Engine) pushClipboard(ctx context.Context, token string, userID int64, cbPath string) {
+// 合并逻辑按 id 把密文字符串当值处理，不感知内容；本地条目在写网盘前加密
+// （文本 content / 文件 fileName），保证网盘 clipboard.json 永远只有密文。
+func (e *Engine) pushClipboard(ctx context.Context, token string, userID int64, cbPath string) error {
 	entries, err := e.st.ListClipboard(ctx, userID, 100)
 	if err != nil {
-		return
+		return err
 	}
 	merged := map[string]clipboardDTO{}
 	if raw, err := e.pan.ReadAll(ctx, token, cbPath); err == nil {
@@ -638,10 +642,27 @@ func (e *Engine) pushClipboard(ctx context.Context, token string, userID int64, 
 		}
 	}
 	for _, c := range entries {
-		merged[c.ID] = clipboardDTO{
-			ID: c.ID, Type: c.Type, Content: c.Content, FileName: c.FileName,
-			FileSize: c.FileSize, Sha256: c.Sha256, Device: c.Device, CreatedAt: c.CreatedAt,
+		dto := clipboardDTO{
+			ID: c.ID, Type: c.Type, FileSize: c.FileSize, Sha256: c.Sha256,
+			Device: c.Device, CreatedAt: c.CreatedAt,
 		}
+		// 敏感字段加密失败则跳过该条目（宁可不推，也不把明文写进网盘）
+		if c.Type == "file" {
+			enc, err := e.st.EncryptClipboardField(c.FileName)
+			if err != nil {
+				e.log.Warn("加密剪贴板文件名失败，跳过该条目", "user", userID, "id", c.ID, "err", err)
+				continue
+			}
+			dto.FileName = enc
+		} else {
+			enc, err := e.st.EncryptClipboardField(c.Content)
+			if err != nil {
+				e.log.Warn("加密剪贴板内容失败，跳过该条目", "user", userID, "id", c.ID, "err", err)
+				continue
+			}
+			dto.Content = enc
+		}
+		merged[c.ID] = dto
 	}
 	all := make([]clipboardDTO, 0, len(merged))
 	for _, c := range merged {
@@ -654,7 +675,9 @@ func (e *Engine) pushClipboard(ctx context.Context, token string, userID int64, 
 	cp := clipboardPayload{Version: 1, UpdatedAt: time.Now().Unix(), Entries: all}
 	if err := e.writeJSON(ctx, token, cbPath, cp); err != nil {
 		e.log.Warn("upload clipboard failed", "user", userID, "err", err)
+		return err
 	}
+	return nil
 }
 
 // Status 返回同步状态。

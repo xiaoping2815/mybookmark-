@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"gitee.com/e7e7e7/mybookmark/internal/config"
 	"gitee.com/e7e7e7/mybookmark/internal/idgen"
 	"gitee.com/e7e7e7/mybookmark/internal/model"
 )
@@ -16,7 +18,22 @@ func newTestStore(t *testing.T) *Store {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	// 注入测试用剪贴板加密器（敏感字段加密与惰性迁移路径的测试前提）
+	st.SetClipboardCipher(testClipboardCipher(t))
 	return st
+}
+
+func testClipboardCipher(t *testing.T) ClipboardCipher {
+	t.Helper()
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	c, err := config.NewCipher(key)
+	if err != nil {
+		t.Fatalf("new clipboard cipher: %v", err)
+	}
+	return c
 }
 
 func mustUser(t *testing.T, st *Store) int64 {
@@ -299,5 +316,100 @@ func TestSearchMatchesTagsShort(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].ID != b.ID {
 		t.Fatalf("短词标签搜索未命中: %+v", items)
+	}
+}
+
+// 剪贴板敏感字段加密：文本 content 与文件 fileName 加密落库（enc: 前缀），
+// 文件 content（网盘路径）按设计保持明文；读出为明文（API 契约不变）；
+// 旧明文行（无 enc: 前缀）读出后自动重加密（惰性迁移）。
+func TestClipboardEncryption(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	uid := mustUser(t, st)
+
+	if err := st.AddClipboard(ctx, uid, &model.ClipboardEntry{Type: "text", Content: "秘密内容 secret"}); err != nil {
+		t.Fatalf("add text: %v", err)
+	}
+	if err := st.AddClipboard(ctx, uid, &model.ClipboardEntry{ID: "f1", Type: "file",
+		Content: "/apps/我的书签/uk/files/a.bin", FileName: "秘密文件名.bin"}); err != nil {
+		t.Fatalf("add file: %v", err)
+	}
+
+	// SQLite 中只存密文
+	rows, err := st.db.QueryContext(ctx, `SELECT type, content, file_name FROM clipboard_entries WHERE user_id = ?`, uid)
+	if err != nil {
+		t.Fatalf("query stored: %v", err)
+	}
+	var sawText, sawFile bool
+	for rows.Next() {
+		var typ, content, fileName string
+		if err := rows.Scan(&typ, &content, &fileName); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		switch typ {
+		case "text":
+			sawText = true
+			if !strings.HasPrefix(content, "enc:") {
+				t.Fatalf("文本 content 未加密存储: %q", content)
+			}
+		case "file":
+			sawFile = true
+			if content != "/apps/我的书签/uk/files/a.bin" || !strings.HasPrefix(fileName, "enc:") {
+				t.Fatalf("文件条目加密存储不正确: content=%q fileName=%q", content, fileName)
+			}
+		}
+	}
+	rows.Close()
+	if !sawText || !sawFile {
+		t.Fatalf("条目缺失: text=%v file=%v", sawText, sawFile)
+	}
+
+	// 读出为明文（API 契约不变）
+	entries, err := st.ListClipboard(ctx, uid, 10)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("list: n=%d err=%v", len(entries), err)
+	}
+	byID := map[string]model.ClipboardEntry{}
+	for _, e := range entries {
+		byID[e.ID] = e
+	}
+	if byID["f1"].FileName != "秘密文件名.bin" || byID["f1"].Content != "/apps/我的书签/uk/files/a.bin" {
+		t.Fatalf("文件条目解密不正确: %+v", byID["f1"])
+	}
+	var textEntry model.ClipboardEntry
+	for _, e := range entries {
+		if e.Type == "text" {
+			textEntry = e
+		}
+	}
+	if textEntry.Content != "秘密内容 secret" {
+		t.Fatalf("文本条目解密不正确: %q", textEntry.Content)
+	}
+
+	// 惰性迁移：旧明文行读出明文并自动重加密回写
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO clipboard_entries
+		(id, user_id, type, content, file_name, file_size, sha256, device, created_at)
+		VALUES ('legacy1', ?, 'text', '旧明文 legacy', '', 0, '', 'web', 1)`, uid); err != nil {
+		t.Fatalf("seed legacy: %v", err)
+	}
+	entries, err = st.ListClipboard(ctx, uid, 10)
+	if err != nil {
+		t.Fatalf("list after legacy: %v", err)
+	}
+	var legacy model.ClipboardEntry
+	for _, e := range entries {
+		if e.ID == "legacy1" {
+			legacy = e
+		}
+	}
+	if legacy.Content != "旧明文 legacy" {
+		t.Fatalf("旧明文未按明文读出: %q", legacy.Content)
+	}
+	var stored string
+	if err := st.db.QueryRowContext(ctx, `SELECT content FROM clipboard_entries WHERE id = 'legacy1'`).Scan(&stored); err != nil {
+		t.Fatalf("recheck: %v", err)
+	}
+	if !strings.HasPrefix(stored, "enc:") {
+		t.Fatalf("惰性迁移未重加密: %q", stored)
 	}
 }

@@ -24,8 +24,9 @@ type Server struct {
 }
 
 type Data struct {
-	Dir         string `yaml:"dir"`
-	TokenEncKey string `yaml:"token_enc_key"`
+	Dir             string `yaml:"dir"`
+	TokenEncKey     string `yaml:"token_enc_key"`
+	ClipboardEncKey string `yaml:"clipboard_enc_key"` // 剪贴板敏感字段独立密钥（64 hex）
 }
 
 type Sync struct {
@@ -96,6 +97,7 @@ func applyEnv(c *Config) {
 	set(&c.Server.RedirectURI, "APP_REDIRECT_URI")
 	set(&c.Data.Dir, "DATA_DIR")
 	set(&c.Data.TokenEncKey, "TOKEN_ENC_KEY")
+	set(&c.Data.ClipboardEncKey, "CLIPBOARD_ENC_KEY")
 }
 
 func applyDefaults(c *Config) {
@@ -140,6 +142,13 @@ func validate(c *Config) error {
 	}
 	if _, err := DecryptKey(c.Data.TokenEncKey); err != nil {
 		return err
+	}
+	// 剪贴板密钥与 token 密钥独立：缺失或非法时启动即失败，绝不静默降级为明文存储
+	if len(c.Data.ClipboardEncKey) != 64 {
+		return fmt.Errorf("data.clipboard_enc_key 必须是 64 位 hex（openssl rand -hex 32）")
+	}
+	if _, err := DecryptKey(c.Data.ClipboardEncKey); err != nil {
+		return fmt.Errorf("data.clipboard_enc_key: %w", err)
 	}
 	if c.Server.BaseURL == "" {
 		return fmt.Errorf("server.base_url 不能为空")

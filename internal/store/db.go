@@ -14,8 +14,20 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
+// ClipboardCipher 是剪贴板敏感字段加解密所需的最小接口（config.Cipher 实现）。
+type ClipboardCipher interface {
+	Encrypt(plain []byte) ([]byte, error)
+	Decrypt(blob []byte) ([]byte, error)
+}
+
 // Store 是数据库句柄包装。
-type Store struct{ db *sql.DB }
+type Store struct {
+	db     *sql.DB
+	cipher ClipboardCipher // 剪贴板加密器（启动时注入；未注入时敏感字段读写报错）
+}
+
+// SetClipboardCipher 注入剪贴板加密器（须在首次剪贴板读写前调用一次）。
+func (s *Store) SetClipboardCipher(c ClipboardCipher) { s.cipher = c }
 
 // Open 打开（必要时创建）SQLite 数据库并应用 schema。
 func Open(path string) (*Store, error) {

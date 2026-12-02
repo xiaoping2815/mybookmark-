@@ -123,6 +123,51 @@
   </section>
 
   <section class="card panel">
+    <div class="panel-hd"><h3>剪贴板安全</h3><span class="muted">加密存储 · 默认不可见</span></div>
+
+    <div class="sync-switch">
+      <span class="tag2 {{if .ClipboardPasswordEnabled}}t-green{{else}}t-gold{{end}}">{{if .ClipboardPasswordEnabled}}二次密码已开启{{else}}二次密码已关闭{{end}}</span>
+      <form method="post" action="/settings/clipboard-password" class="inline-form">
+        <input type="hidden" name="enabled" value="{{if .ClipboardPasswordEnabled}}0{{else}}1{{end}}">
+        <button type="submit" class="btn {{if .ClipboardPasswordEnabled}}btn-danger{{else}}btn-p{{end}}">{{if .ClipboardPasswordEnabled}}关闭二次密码{{else}}开启二次密码{{end}}</button>
+      </form>
+    </div>
+    <p class="muted">剪贴板内容（文本与文件名）已用 AES-256-GCM 加密存入你的网盘，本地库同样只存密文；页面上默认显示为圆点，需点击「👁 显示」后才明文，且显示前不可复制{{if .ClipboardPasswordEnabled}}。二次密码开启后，查看、写入与接口调用都需先验证，忘记密码可通过安全问题重设{{end}}。</p>
+
+    {{if not .ClipboardPasswordEnabled}}
+    <h4 class="sub-hd">设置剪贴板密码与安全问题</h4>
+    <p class="muted">密码用于查看剪贴板内容（不是百度网盘密码）；安全问题用于忘记密码时重设，答案请牢记。</p>
+    <form method="post" action="/settings/clipboard-password" class="tool-form">
+      <input type="hidden" name="enabled" value="1">
+      <div class="fld fld-name">
+        <label class="lb" for="clip-pwd">密码</label>
+        <input class="ipt" id="clip-pwd" name="password" type="password" minlength="8" maxlength="64" autocomplete="new-password" required>
+      </div>
+      <div class="fld fld-name">
+        <label class="lb" for="clip-pwd2">确认密码</label>
+        <input class="ipt" id="clip-pwd2" name="password2" type="password" minlength="8" maxlength="64" autocomplete="new-password" required>
+      </div>
+      <div class="fld">
+        <label class="lb">安全问题 1：你第一只宠物的名字？</label>
+        <input class="ipt" name="q1a" type="text" autocomplete="off" required>
+      </div>
+      <div class="fld">
+        <label class="lb">安全问题 2：你小学班主任的姓氏？</label>
+        <input class="ipt" name="q2a" type="text" autocomplete="off" required>
+      </div>
+      <div class="fld">
+        <label class="lb">安全问题 3：你最常去的城市的名称？</label>
+        <input class="ipt" name="q3a" type="text" autocomplete="off" required>
+      </div>
+      <div class="fld fld-sub">
+        <button type="submit" class="btn btn-p">设置并开启</button>
+      </div>
+    </form>
+    {{end}}
+  </section>
+
+
+  <section class="card panel">
     <div class="panel-hd"><h3>导入 / 导出</h3><span class="muted">Chrome / Firefox / Edge 通用</span></div>
     <div class="row-line">
       <form class="inline-form" method="post" action="/import" enctype="multipart/form-data">

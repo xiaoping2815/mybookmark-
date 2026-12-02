@@ -254,6 +254,11 @@ func (s *Server) apiHistoryBatch(w http.ResponseWriter, r *http.Request, uid int
 }
 
 func (s *Server) apiListClipboard(w http.ResponseWriter, r *http.Request, uid int64) {
+	// 二次密码门禁：未解锁时返回 {locked:true,unlockRequired:true} 而非内容
+	if !s.IsClipboardUnlocked(r.Context(), uid) {
+		writeJSON(w, http.StatusOK, map[string]any{"locked": true, "unlockRequired": true})
+		return
+	}
 	entries, err := s.st.ListClipboard(r.Context(), uid, 100)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

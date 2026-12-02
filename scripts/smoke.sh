@@ -13,6 +13,7 @@ export APP_REDIRECT_URI="http://127.0.0.1:$PORT/oauth/callback"
 export BAIDU_APP_KEY="smoke-key"
 export BAIDU_SECRET_KEY="smoke-secret"
 export TOKEN_ENC_KEY="$(openssl rand -hex 32)"
+export CLIPBOARD_ENC_KEY="$(openssl rand -hex 32)"
 
 go build -o "$TMPDIR/bookmarkd" ./cmd/bookmarkd
 "$TMPDIR/bookmarkd" -config /dev/null >"$TMPDIR/server.log" 2>&1 &

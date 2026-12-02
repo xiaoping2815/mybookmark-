@@ -17,6 +17,14 @@ type Prefs struct {
 	HistorySync   bool         "json:\"history_sync\""
 	RetentionDays int          "json:\"history_retention_days\""
 	Devices       []DeviceInfo "json:\"devices,omitempty\""
+
+	// 剪贴板二次密码（哈希串，明文不落网盘）：
+	// ClipboardPassword 为 PBKDF2 哈希串；ClipboardAnswers 与 ClipboardQuestions 一一对应，
+	// 每个答案各自独立 PBKDF2 哈希；开关 ClipboardPasswordEnabled 默认 false。
+	ClipboardPasswordEnabled bool     "json:\"clipboard_password_enabled\""
+	ClipboardPassword        string   "json:\"clipboard_password\""
+	ClipboardQuestions       []string "json:\"clipboard_questions,omitempty\""
+	ClipboardAnswers         []string "json:\"clipboard_answers,omitempty\""
 }
 
 // DeviceInfo 是 prefs.json 中记录的设备条目（供用户在多端列表里辨认）。

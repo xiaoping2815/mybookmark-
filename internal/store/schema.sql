@@ -70,7 +70,9 @@ CREATE TABLE IF NOT EXISTS clipboard_entries (
     id         TEXT    PRIMARY KEY,
     user_id    INTEGER NOT NULL,
     type       TEXT    NOT NULL,
+    -- 文本条目 content 存 AES-256-GCM 密文（enc:<base64 nonce||ct>）；文件条目 content 是网盘路径（明文）
     content    TEXT    NOT NULL DEFAULT '',
+    -- 文件条目 file_name（显示名）存密文；旧明文行读出后由 ListClipboard 惰性迁移重加密
     file_name  TEXT    NOT NULL DEFAULT '',
     file_size  INTEGER NOT NULL DEFAULT 0,
     sha256     TEXT    NOT NULL DEFAULT '',
@@ -169,7 +171,7 @@ CREATE TABLE IF NOT EXISTS share_opens (
 );
 CREATE INDEX IF NOT EXISTS idx_share_opens_user ON share_opens(user_id);
 
--- ── 跨端同步：设备 / 用户偏好 / 书签删除墓碑 ───────────────
+-- ── 跨端同步：设备 / 用户偏好 / 书签删除墓碑 ─────────────
 CREATE TABLE IF NOT EXISTS sync_devices (
     user_id     INTEGER NOT NULL,
     device_id   TEXT    NOT NULL,
@@ -190,6 +192,9 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     PRIMARY KEY (user_id, key)
 );
 
-
-
-
+-- 剪贴板二次密码的暴力破解锁定状态（重启不丢；密码/问题答案哈希本身在网盘 prefs.json）
+CREATE TABLE IF NOT EXISTS clipboard_password_lock (
+    user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until    INTEGER NOT NULL DEFAULT 0
+);

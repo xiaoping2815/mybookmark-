@@ -13,6 +13,9 @@ data:
   dir: "./data"
   # 32 字节 hex；生成：openssl rand -hex 32
   token_enc_key: ""
+  # 剪贴板内容加密 key（32 字节 hex，与 token_enc_key 独立）：
+  # 生成：openssl rand -hex 32；缺失时服务启动 fail-fast 报错，不会静默降级
+  clipboard_enc_key: ""
 
 sync:
   debounce_seconds: 5

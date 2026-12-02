@@ -384,6 +384,8 @@ func (s *Server) checkFolderParent(ctx context.Context, uid int64, parentID stri
 // ── 剪贴板 ───────────────────────────────────────────────
 
 func (s *Server) handleClipboardPage(w http.ResponseWriter, r *http.Request, uid int64) {
+	pw := s.clipboardAuthState(r.Context(), uid)
+	lockedUntil := s.clipboardLockedUntil(r.Context(), uid)
 	s.render(w, "clipboard", ClipboardPage{
 		User:         s.userView(r.Context(), uid),
 		Entries:      s.clipboardViews(r.Context(), uid),
@@ -391,10 +393,19 @@ func (s *Server) handleClipboardPage(w http.ResponseWriter, r *http.Request, uid
 		MaxFileHuman: humanSize(20 << 20),
 		ActiveNav:    "clipboard",
 		Flash:        r.URL.Query().Get("msg"),
+
+		PasswordEnabled: pw.enabled,
+		Locked:          pw.enabled && lockedUntil == 0 && !s.IsClipboardUnlocked(r.Context(), uid),
+		LockedUntil:     clipboardLockedTime(lockedUntil),
+		Questions:       pw.questions,
 	})
 }
 
 func (s *Server) handleClipboardText(w http.ResponseWriter, r *http.Request, uid int64) {
+	if !s.IsClipboardUnlocked(r.Context(), uid) {
+		http.Redirect(w, r, "/clipboard", http.StatusFound)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "表单解析失败", http.StatusBadRequest)
 		return
@@ -419,6 +430,10 @@ func (s *Server) handleClipboardText(w http.ResponseWriter, r *http.Request, uid
 }
 
 func (s *Server) handleClipboardFile(w http.ResponseWriter, r *http.Request, uid int64) {
+	if !s.IsClipboardUnlocked(r.Context(), uid) {
+		http.Redirect(w, r, "/clipboard", http.StatusFound)
+		return
+	}
 	// 先限制请求体，避免超大 body 把磁盘/内存打满（超限会在解析阶段就失败）
 	r.Body = http.MaxBytesReader(w, r.Body, 20<<20+1<<20)
 	if err := r.ParseMultipartForm(24 << 20); err != nil {
@@ -681,6 +696,8 @@ func (s *Server) handleSettingsPage(w http.ResponseWriter, r *http.Request, uid 
 		HistoryCount:         histCount,
 		HistoryNewest:        histNewest,
 		Devices:              histDevices,
+
+		ClipboardPasswordEnabled: s.clipboardAuthState(r.Context(), uid).enabled,
 	})
 }
 

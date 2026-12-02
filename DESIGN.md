@@ -751,3 +751,25 @@ session 多数会被站点风控直接踢下线；浏览器自带同步（Chrome
   服务端已删除的条目删本地节点，`importing` 标志防回环。
 - 未登录 / Token 失效：记录 authError 并指数退避，不清除游标。
 
+
+## 17. 剪贴板安全（加密 · 默认不可见 · 二次密码，2026-12-02 新增）
+
+### 17.1 加密存储
+- 文本条目 content 与文件条目 fileName 用 AES-256-GCM 加密，密钥 data.clipboard_enc_key
+  （32 字节 hex，与 token_enc_key 独立；缺失时启动 fail-fast 报错，不静默降级）。
+- 密文进两处：网盘 clipboard.json（权威）与 SQLite content 列（索引），本地与远端都不出现明文；
+  明文只存在于读出后的内存。旧明文条目惰性迁移：读出明文、写回自动重加密。
+- 4xx 诊断日志排除 /clipboard/text 等写端点的请求体（防止明文进日志）。
+
+### 17.2 默认不可见
+- 模板永不渲染明文：条目显示圆点掩码（N 字），「👁 显示」按钮按条取明文
+  （GET /api/v1/clipboard/item?id=…，受解锁门禁），显示前复制按钮禁用。
+
+### 17.3 二次密码（可开关，默认关闭）
+- 专用剪贴板密码（PBKDF2 哈希 + 随机 salt）存网盘 prefs.json（权威）+ SQLite 缓存；
+  安全问题（固定三问）答案哈希同存，用于忘记密码重设。
+- 开启后：查看/写入/API 均需先验证；解锁窗口 15 分钟（服务端内存表 + TTL）。
+- 暴力锁定：错 5 次 → lockedUntil = now+15min（存 SQLite，重启不丢），期间 verify 403。
+- API/扩展通道同受保护：未解锁返回 {locked:true} 而非内容。
+- 端点：POST /clipboard/password/verify、POST /clipboard/password/reset（安全问题+新密码）、
+  GET /clipboard/password/status、POST /settings/clipboard-password（设置/开关）。

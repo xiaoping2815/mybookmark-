@@ -8,14 +8,14 @@ import (
 	"fmt"
 )
 
-// DecryptKey 解析 32 字节 hex 密钥。
+// DecryptKey 解析 32 字节 hex 密钥（token_enc_key / clipboard_enc_key 通用）。
 func DecryptKey(hexKey string) ([]byte, error) {
 	b, err := hex.DecodeString(hexKey)
 	if err != nil {
-		return nil, fmt.Errorf("token_enc_key 非法 hex: %w", err)
+		return nil, fmt.Errorf("密钥非法 hex: %w", err)
 	}
 	if len(b) != 32 {
-		return nil, errors.New("token_enc_key 长度必须为 32 字节")
+		return nil, errors.New("密钥长度必须为 32 字节")
 	}
 	return b, nil
 }

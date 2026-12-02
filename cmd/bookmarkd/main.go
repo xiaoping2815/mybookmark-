@@ -73,6 +73,17 @@ func run(cfgPath string, logger *slog.Logger) error {
 		return err
 	}
 
+	// 剪贴板敏感字段用独立密钥（与 token 密钥互不轮换）；config.Load 已 fail-fast 校验
+	cbKey, err := config.DecryptKey(cfg.Data.ClipboardEncKey)
+	if err != nil {
+		return err
+	}
+	cbCipher, err := config.NewCipher(cbKey)
+	if err != nil {
+		return err
+	}
+	st.SetClipboardCipher(cbCipher)
+
 	panClient := pan.New(cfg.Baidu.AppKey, cfg.Baidu.SecretKey)
 	authSvc := auth.New(st, cipher, panClient, cfg)
 

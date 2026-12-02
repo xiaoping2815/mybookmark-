@@ -229,6 +229,7 @@ func setup(t *testing.T) *env {
 	t.Setenv("BAIDU_APP_KEY", "test-key")
 	t.Setenv("BAIDU_SECRET_KEY", "test-secret")
 	t.Setenv("TOKEN_ENC_KEY", strings.Repeat("ab", 32))
+	t.Setenv("CLIPBOARD_ENC_KEY", strings.Repeat("cd", 32))
 	t.Setenv("APP_BASE_URL", "http://bookmark.test")
 	t.Setenv("APP_REDIRECT_URI", "http://bookmark.test/oauth/callback")
 	t.Setenv("DATA_DIR", dataDir)
@@ -253,6 +254,15 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("cipher: %v", err)
 	}
+	cbKey, err := config.DecryptKey(cfg.Data.ClipboardEncKey)
+	if err != nil {
+		t.Fatalf("clipboard key: %v", err)
+	}
+	cbCipher, err := config.NewCipher(cbKey)
+	if err != nil {
+		t.Fatalf("clipboard cipher: %v", err)
+	}
+	st.SetClipboardCipher(cbCipher)
 	pc := pan.New(cfg.Baidu.AppKey, cfg.Baidu.SecretKey)
 	pc.SetBaseURLs(fp.srv.URL, fp.srv.URL)
 
@@ -1987,4 +1997,124 @@ func TestHistoryBatchAcceptsFloatVisitTime(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &added); err != nil || added.Added != 1 {
 		t.Fatalf("应写入 1 条，实际 %+v (%s)", added, body)
 	}
+}
+
+// 剪贴板安全全流程：二次密码开关 → 加锁 → 暴力锁定 → 安全问题重设 → 加密存储验证。
+func TestClipboardSecurityFlow(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+
+	// 1) 开启二次密码（设置页表单）
+	resp := e.postForm(t, "/settings/clipboard-password", url.Values{
+		"enabled":   {"1"},
+		"password":  {"secret-pwd-123"},
+		"password2": {"secret-pwd-123"},
+		"q1a":       {"cat"},
+		"q2a":       {"wang"},
+		"q3a":       {"beijing"},
+	})
+	if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusOK {
+		t.Fatalf("设置密码应成功，实际 %d", resp.StatusCode)
+	}
+
+	// 2) 开启后 API 加锁：看不到内容
+	resp, body := e.getJSON(t, "/api/v1/clipboard")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("加锁态 API 应 200，实际 %d", resp.StatusCode)
+	}
+	var locked struct {
+		Locked bool `json:"locked"`
+	}
+	if err := json.Unmarshal([]byte(body), &locked); err != nil || !locked.Locked {
+		t.Fatalf("开启密码后 API 应返回 locked:true，实际 %s", body)
+	}
+
+	// 3) 错误密码 5 次 → 锁定（第 6 次 403）
+	for i := 0; i < 5; i++ {
+		resp, body := e.postJSON(t, "/clipboard/password/verify", map[string]any{"password": "wrong-password"})
+		if i < 4 && resp.StatusCode != 400 && resp.StatusCode != 403 {
+			t.Fatalf("第 %d 次错误密码应 4xx，实际 %d: %s", i+1, resp.StatusCode, body)
+		}
+	}
+	resp, body = e.postJSON(t, "/clipboard/password/verify", map[string]any{"password": "secret-pwd-123"})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("锁定后正确密码也应 403，实际 %d: %s", resp.StatusCode, body)
+	}
+
+	// 4) 安全问题重设（答案正确 → 设新密码并解锁）
+	resp, body = e.postJSON(t, "/clipboard/password/reset", map[string]any{
+		"answers":      []string{"cat", "wang", "beijing"},
+		"new_password": "new-secret-456",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("安全问题重设应成功，实际 %d: %s", resp.StatusCode, body)
+	}
+
+	// 5) 新密码可解锁
+	resp, body = e.postJSON(t, "/clipboard/password/verify", map[string]any{"password": "new-secret-456"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("新密码解锁失败 %d: %s", resp.StatusCode, body)
+	}
+
+	// 6) 解锁后可写入与读取明文
+	resp, body = e.postJSON(t, "/api/v1/clipboard/text", map[string]any{"content": "top-secret-text-42"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("写入文本失败 %d: %s", resp.StatusCode, body)
+	}
+	resp, body = e.getJSON(t, "/api/v1/clipboard")
+	if !strings.Contains(body, "top-secret-text-42") {
+		t.Fatalf("解锁后应能读到明文，实际 %s", body)
+	}
+
+	// 7) 单条 reveal 端点返回明文
+	resp, body = e.getJSON(t, "/api/v1/clipboard/item?id="+firstClipID(t, e))
+	if !strings.Contains(body, "top-secret-text-42") {
+		t.Fatalf("reveal 应返回明文，实际 %s", body)
+	}
+
+	// 8) 关闭开关后无需密码
+	resp = e.postForm(t, "/settings/clipboard-password", url.Values{"enabled": {"0"}})
+	resp, body = e.getJSON(t, "/api/v1/clipboard")
+	if strings.Contains(body, "locked") && !strings.Contains(body, "top-secret-text-42") {
+		t.Fatalf("关闭开关后应直接可见内容: %s", body)
+	}
+}
+
+// 加锁态页面渲染门禁而非内容
+func TestClipboardPageLockedRender(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	e.postForm(t, "/settings/clipboard-password", url.Values{
+		"enabled": {"1"}, "password": {"secret-pwd-123"}, "password2": {"secret-pwd-123"},
+		"q1a": {"cat"}, "q2a": {"wang"}, "q3a": {"beijing"},
+	})
+	body := e.getPage(t, "/clipboard")
+	if !strings.Contains(body, "剪贴板已加锁") {
+		t.Fatalf("加锁态应渲染门禁页面")
+	}
+}
+
+// getJSON GET 并返回 (resp, body)，调用方自行断言状态码。
+func (e *env) getJSON(t *testing.T, p string) (*http.Response, string) {
+	return e.get(t, p)
+}
+
+// getPage GET 页面并返回渲染后的 HTML 正文。
+func (e *env) getPage(t *testing.T, p string) string {
+	_, body := e.get(t, p)
+	return body
+}
+
+// firstClipID 取列表里第一条剪贴板条目的 id（用于单条 reveal 测试）。
+func firstClipID(t *testing.T, e *env) string {
+	_, body := e.getJSON(t, "/api/v1/clipboard")
+	var list struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil || len(list.Items) == 0 {
+		t.Fatalf("取剪贴板条目失败: %s", body)
+	}
+	return list.Items[0].ID
 }

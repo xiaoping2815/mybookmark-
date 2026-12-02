@@ -40,6 +40,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	inflight map[int64]int // 每用户进行中的大文件上传数
+
+	clipboardMu      sync.Mutex
+	clipboardUnlocks map[int64]int64 // 剪贴板二次密码 unlock token 到期时间（unix），内存 + TTL
 }
 
 // New 构造 Server 并解析模板。
@@ -49,9 +52,10 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 	}
 	s := &Server{
 		cfg: cfg, st: st, auth: a, sync: sy, pan: pc, log: log,
-		tmpl:     map[string]*template.Template{},
-		tmpDir:   path.Join(cfg.Data.Dir, "tmp"),
-		inflight: map[int64]int{},
+		tmpl:             map[string]*template.Template{},
+		tmpDir:           path.Join(cfg.Data.Dir, "tmp"),
+		inflight:         map[int64]int{},
+		clipboardUnlocks: map[int64]int64{},
 	}
 	s.staticV = staticVersion()
 	funcs := template.FuncMap{"staticV": func() string { return s.staticV }}
@@ -136,6 +140,9 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("POST /clipboard/file", s.requireUser(s.handleClipboardFile))
 	mux.HandleFunc("POST /clipboard/{id}/delete", s.requireUser(s.handleClipboardDelete))
 	mux.HandleFunc("POST /clipboard/{id}/verify", s.requireUser(s.handleClipboardVerify))
+	mux.HandleFunc("POST /clipboard/password/verify", s.requireUser(s.handleClipboardPasswordVerify))
+	mux.HandleFunc("POST /clipboard/password/reset", s.requireUser(s.handleClipboardPasswordReset))
+	mux.HandleFunc("GET /clipboard/password/status", s.requireUser(s.handleClipboardPasswordStatus))
 	mux.HandleFunc("POST /files/mkdir", s.requireUser(s.handleFileMkdir))
 	mux.HandleFunc("POST /files/rename", s.requireUser(s.handleFileRename))
 	mux.HandleFunc("POST /files/move", s.requireUser(s.handleFileMove))
@@ -163,6 +170,9 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("GET /api/v1/tags", s.apiUser(s.apiListTags))
 	mux.HandleFunc("POST /api/v1/history/batch", s.apiUser(s.apiHistoryBatch))
 	mux.HandleFunc("GET /api/v1/clipboard", s.apiUser(s.apiListClipboard))
+	mux.HandleFunc("GET /api/v1/clipboard/item", s.apiUser(s.apiClipboardItem))
+	mux.HandleFunc("POST /api/v1/clipboard/text", s.apiUser(s.apiCreateClipboardText))
+	mux.HandleFunc("POST /api/v1/clipboard/file", s.apiUser(s.apiCreateClipboardFile))
 	mux.HandleFunc("GET /api/v1/tools", s.apiUser(s.apiListTools))
 	mux.HandleFunc("GET /api/v1/sync/status", s.apiUser(s.apiSyncStatus))
 	mux.HandleFunc("POST /api/v1/sync/push", s.apiUser(s.apiSyncPush))
@@ -172,6 +182,7 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("POST /api/v1/sync/ack", s.apiUser(s.apiSyncAck))
 	mux.HandleFunc("GET /api/v1/history", s.apiUser(s.apiHistoryList))
 	mux.HandleFunc("DELETE /api/v1/history", s.apiUser(s.apiHistoryClear))
+	mux.HandleFunc("POST /settings/clipboard-password", s.requireUser(s.handleClipboardPasswordSettings))
 	mux.HandleFunc("POST /settings/history-sync", s.requireUser(s.handleHistorySyncToggle))
 	mux.HandleFunc("POST /settings/history-clear", s.requireUser(s.handleHistoryClear))
 	mux.HandleFunc("GET /api/v1/uploads", s.apiUser(s.apiListUploads))
@@ -214,7 +225,9 @@ func (s *Server) withCommon(next http.Handler) http.Handler {
 		// 4xx 诊断：把失败的 /api 请求（方法/路径/类型/请求体前缀）记到日志，便于定位客户端契约问题。
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		var bodyPeek []byte
-		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+		// 剪贴板写端点（/api/v1/clipboard/text|file）带明文内容，绝不进日志。
+		peekable := !(r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/clipboard/"))
+		if peekable && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
 			if b, err := io.ReadAll(io.LimitReader(r.Body, 512)); err == nil {
 				bodyPeek = b
 				r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(b), r.Body))

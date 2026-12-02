@@ -1,6 +1,7 @@
 package syncer_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -194,6 +195,16 @@ func setup(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("user: %v", err)
 	}
+	// 注入测试用剪贴板加密器（网盘侧只存密文的测试前提）
+	cbKey := make([]byte, 32)
+	for i := range cbKey {
+		cbKey[i] = byte(i + 1)
+	}
+	cbCipher, err := config.NewCipher(cbKey)
+	if err != nil {
+		t.Fatalf("clipboard cipher: %v", err)
+	}
+	st.SetClipboardCipher(cbCipher)
 	fp := newFakePan(t)
 	pc := pan.New("k", "s")
 	pc.SetBaseURLs(fp.srv.URL, fp.srv.URL)
@@ -418,6 +429,34 @@ func TestPullDoesNotResurrectDeletedClipboard(t *testing.T) {
 		if e.ID == "gone" {
 			t.Fatal("本地已删除的远端条目被复活了")
 		}
+	}
+}
+
+// 推送把本地明文加密后写入网盘：clipboard.json 只存密文，不含明文。
+func TestPushClipboardEncryptsRemote(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	if err := h.st.AddClipboard(ctx, h.uid, &model.ClipboardEntry{ID: "c1", Type: "text", Content: "秘密内容 secret"}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := h.engine.Push(ctx, h.uid); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	raw := h.pan.get(testRoot + "/clipboard/clipboard.json")
+	if bytes.Contains(raw, []byte("秘密内容")) {
+		t.Fatalf("网盘剪贴板出现明文: %s", raw)
+	}
+	var p struct {
+		Entries []struct {
+			ID      string `json:"id"`
+			Content string `json:"content"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("decode remote clipboard: %v (%s)", err, raw)
+	}
+	if len(p.Entries) != 1 || p.Entries[0].ID != "c1" || !strings.HasPrefix(p.Entries[0].Content, "enc:") {
+		t.Fatalf("远端剪贴板条目不正确: %+v", p.Entries)
 	}
 }
 
