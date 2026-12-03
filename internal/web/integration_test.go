@@ -2118,3 +2118,29 @@ func firstClipID(t *testing.T, e *env) string {
 	}
 	return list.Items[0].ID
 }
+
+// 回归：暴力锁定期内也必须渲染门禁页（此前 lockedUntil>0 时 Locked=false，
+// 页面反而渲染明文列表，门禁被绕过）。
+func TestClipboardLockedDuringBruteForce(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	e.postForm(t, "/settings/clipboard-password", url.Values{
+		"enabled": {"1"}, "password": {"secret-pwd-123"}, "password2": {"secret-pwd-123"},
+		"q1a": {"cat"}, "q2a": {"wang"}, "q3a": {"beijing"},
+	})
+	// 先解锁，写入一条带可识别标记的内容
+	e.postJSON(t, "/clipboard/password/verify", map[string]any{"password": "secret-pwd-123"})
+	e.postJSON(t, "/api/v1/clipboard/text", map[string]any{"content": "SHOULD-NOT-LEAK-9182"})
+	// 连续 5 次错误密码 → 锁定
+	for i := 0; i < 5; i++ {
+		e.postJSON(t, "/clipboard/password/verify", map[string]any{"password": "wrong-password"})
+	}
+	// 锁定期内页面必须是门禁页，且不能泄漏内容
+	body := e.getPage(t, "/clipboard")
+	if !strings.Contains(body, "剪贴板已加锁") {
+		t.Fatalf("锁定期内应渲染门禁页")
+	}
+	if strings.Contains(body, "SHOULD-NOT-LEAK-9182") {
+		t.Fatalf("锁定期内页面泄漏了剪贴板内容")
+	}
+}
