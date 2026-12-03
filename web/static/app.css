@@ -659,9 +659,9 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .clip-text-wrap{position:relative}
 .clip-mask{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  letter-spacing:2px;color:var(--ink-3);white-space:pre;
+  color:var(--ink-2);white-space:pre-wrap;word-break:break-all;
   padding:10px 12px;border:1px dashed var(--line-2);border-radius:var(--radius);
-  background:#fafafa;user-select:none;
+  background:#fafafa;
 }
 .clip-text-wrap .clip-reveal{margin-top:6px}
 .clip-item.revealed .clip-mask{display:none}
