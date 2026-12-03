@@ -409,9 +409,11 @@ func (s *Server) handleClipboardPage(w http.ResponseWriter, r *http.Request, uid
 		Flash:        r.URL.Query().Get("msg"),
 
 		PasswordEnabled: pw.enabled,
-		Locked:          pw.enabled && lockedUntil == 0 && !s.IsClipboardUnlocked(r.Context(), uid),
-		LockedUntil:     clipboardLockedTime(lockedUntil),
-		Questions:       pw.questions,
+		// 锁定期内 IsClipboardUnlocked 已返回 false，必须一并判为 Locked，
+		// 否则暴力锁定期反而渲染明文列表（门禁绕过）。
+		Locked:      pw.enabled && !s.IsClipboardUnlocked(r.Context(), uid),
+		LockedUntil: clipboardLockedTime(lockedUntil),
+		Questions:   pw.questions,
 	})
 }
 
@@ -653,6 +655,12 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, uid 
 	p := r.URL.Query().Get("path")
 	if p == "" {
 		http.Error(w, "缺少 path", http.StatusBadRequest)
+		return
+	}
+	// 剪贴板文件受二次密码保护：未解锁时连直链下载也拒绝（防止绕过门禁读取剪贴板文件）。
+	// 普通「我的文件」不受影响。
+	if strings.Contains(p, "/clipboard/files/") && !s.IsClipboardUnlocked(r.Context(), uid) {
+		http.Error(w, "请先解锁剪贴板", http.StatusForbidden)
 		return
 	}
 	root, _, _, _, _, _, err := s.sync.Paths(r.Context(), uid)

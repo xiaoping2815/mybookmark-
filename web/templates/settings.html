@@ -132,7 +132,7 @@
         <button type="submit" class="btn {{if .ClipboardPasswordEnabled}}btn-danger{{else}}btn-p{{end}}">{{if .ClipboardPasswordEnabled}}关闭二次密码{{else}}开启二次密码{{end}}</button>
       </form>
     </div>
-    <p class="muted">剪贴板内容（文本与文件名）已用 AES-256-GCM 加密存入你的网盘，本地库同样只存密文；页面上默认显示为圆点，需点击「👁 显示」后才明文，且显示前不可复制{{if .ClipboardPasswordEnabled}}。二次密码开启后，查看、写入与接口调用都需先验证，忘记密码可通过安全问题重设{{end}}。</p>
+    <p class="muted">剪贴板内容（文本与文件名）已用 AES-256-GCM 加密存入你的网盘，本地库同样只存密文；页面上默认只预览前 30% 内容，需点击「👁 显示」后才看到完整明文，且显示前不可复制{{if .ClipboardPasswordEnabled}}。二次密码开启后，查看、写入与接口调用都需先验证，忘记密码可通过安全问题重设{{end}}。</p>
 
     {{if not .ClipboardPasswordEnabled}}
     <h4 class="sub-hd">设置剪贴板密码与安全问题</h4>
