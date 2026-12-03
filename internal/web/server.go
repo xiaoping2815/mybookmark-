@@ -22,21 +22,23 @@ import (
 	"gitee.com/e7e7e7/mybookmark/internal/config"
 	"gitee.com/e7e7e7/mybookmark/internal/pan"
 	"gitee.com/e7e7e7/mybookmark/internal/store"
+	"gitee.com/e7e7e7/mybookmark/internal/summarizer"
 	"gitee.com/e7e7e7/mybookmark/internal/syncer"
 	"gitee.com/e7e7e7/mybookmark/web"
 )
 
 // Server 汇集 HTTP 处理所需依赖。
 type Server struct {
-	cfg     *config.Config
-	st      *store.Store
-	auth    *auth.Service
-	sync    *syncer.Engine
-	pan     *pan.Client
-	log     *slog.Logger
-	tmpl    map[string]*template.Template
-	tmpDir  string
-	staticV string // embed 静态资源内容短哈希，模板引用的版本参数
+	cfg        *config.Config
+	st         *store.Store
+	auth       *auth.Service
+	sync       *syncer.Engine
+	pan        *pan.Client
+	log        *slog.Logger
+	summarizer *summarizer.Client
+	tmpl       map[string]*template.Template
+	tmpDir     string
+	staticV    string // embed 静态资源内容短哈希，模板引用的版本参数
 
 	mu       sync.Mutex
 	inflight map[int64]int // 每用户进行中的大文件上传数
@@ -57,6 +59,11 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 		inflight:         map[int64]int{},
 		clipboardUnlocks: map[int64]int64{},
 	}
+	summ, err := summarizer.New(cfg.LLM)
+	if err != nil {
+		return nil, err
+	}
+	s.summarizer = summ
 	s.staticV = staticVersion()
 	funcs := template.FuncMap{"staticV": func() string { return s.staticV }}
 	pages := []string{"login", "list", "files", "clipboard", "tools", "settings", "privacy", "terms", "extension_connect", "shares", "share"}

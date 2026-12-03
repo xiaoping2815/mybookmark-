@@ -77,15 +77,14 @@ func (s *Server) apiCreateBookmark(w http.ResponseWriter, r *http.Request, uid i
 	// 失败/缺失的字段才由服务端补刀——只补缺失字段，绝不覆盖客户端已提供的值。
 	// API 直连调用无客户端，服务端抓取是唯一来源。6s 超时，抓不到保持现状（URL 兜底）。
 	if title == in.URL || strings.TrimSpace(in.Description) == "" {
-		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if mt, md, err := fetchPageMeta(ctx, in.URL); err == nil {
-			if title == in.URL && mt != "" {
-				title = mt
-			}
-			if md != "" && strings.TrimSpace(in.Description) == "" {
-				in.Description = md
-			}
+		mt, md := s.enrichMeta(ctx, in.URL, title)
+		if title == in.URL && mt != "" {
+			title = mt
+		}
+		if md != "" && strings.TrimSpace(in.Description) == "" {
+			in.Description = md
 		}
 	}
 	b := &model.Bookmark{

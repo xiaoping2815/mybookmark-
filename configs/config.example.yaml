@@ -22,3 +22,14 @@ sync:
 
 upload:
   max_bytes: 1073741824   # 1GB
+
+# LLM 摘要（OpenAI 兼容 chat/completions）：enabled=false 时零影响。
+# 开启后：元数据抓取缺失（SPA 无 og 标签等）时，LLM 读正文生成标题与内容概述。
+# 本地 vLLM/Ollama 无需 api_key；云端服务填 api_key。
+llm:
+  enabled: false
+  base_url: "https://api.example.com/v1"
+  api_key: ""
+  model: "gpt-4o-mini"
+  timeout_seconds: 30
+

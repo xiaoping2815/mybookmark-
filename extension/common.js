@@ -257,6 +257,16 @@ async function apiHealth(settings) {
   return apiRequest('/api/v1/health', { settings: settings, timeoutMs: 8000 });
 }
 
+// PATCH /api/v1/bookmarks/{id}：只更新传入且非空的 title/description（回填用）。
+async function apiUpdateBookmarkMeta(id, patch, settings) {
+  return apiRequest('/api/v1/bookmarks/' + encodeURIComponent(id), {
+    settings: settings,
+    method: 'PATCH',
+    body: patch,
+    timeoutMs: 15000,
+  });
+}
+
 async function apiCreateBookmark(url, title, settings, description) {
   const body = { url: url, title: title || url };
   if (description) { body.description = description; }

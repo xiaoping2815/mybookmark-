@@ -121,6 +121,27 @@ func truncateRunes(s string, n int) string {
 
 // apiMetadata POST /api/v1/metadata {"url":...} → {"title":...,"description":...}
 // 浏览器本地抓取（CORS 受限）失败后的服务端兜底；服务端网络不可达时返回空字段，不报错。
+// enrichMeta 统一元数据入口：LLM 摘要配置开启时走「og meta → 缺失则 LLM 读正文生成」，
+// 否则保持旧的纯 meta 抓取。两种情况抓取失败都返回调用方现有值（URL 兜底），
+// 绝不让元数据失败影响保存。
+func (s *Server) enrichMeta(ctx context.Context, rawURL, fallbackTitle string) (string, string) {
+	if s.summarizer != nil {
+		title, desc, err := s.summarizer.EnrichURL(ctx, rawURL)
+		if err == nil && title != "" {
+			return title, desc
+		}
+		return fallbackTitle, ""
+	}
+	title, desc, err := fetchPageMeta(ctx, rawURL)
+	if err != nil {
+		return fallbackTitle, ""
+	}
+	if title == "" {
+		title = fallbackTitle
+	}
+	return title, desc
+}
+
 func (s *Server) apiMetadata(w http.ResponseWriter, r *http.Request, uid int64) {
 	var in struct {
 		URL string `json:"url"`
@@ -134,14 +155,9 @@ func (s *Server) apiMetadata(w http.ResponseWriter, r *http.Request, uid int64) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "url required"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	title, desc, err := fetchPageMeta(ctx, in.URL)
-	if err != nil {
-		// 抓不到不算失败：返回空字段，前端保持现状
-		writeJSON(w, http.StatusOK, map[string]string{"title": "", "description": ""})
-		return
-	}
+	title, desc := s.enrichMeta(ctx, in.URL, "")
 	_ = uid
 	writeJSON(w, http.StatusOK, map[string]string{"title": title, "description": desc})
 }
