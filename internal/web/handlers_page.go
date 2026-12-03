@@ -204,6 +204,20 @@ func (s *Server) handleBookmarkSave(w http.ResponseWriter, r *http.Request, uid 
 	if title == "" {
 		title = rawURL
 	}
+	// 服务端兜底抓取：标题缺失（回退成 URL）或描述为空时抓页面 meta；
+	// 6s 超时，抓不到就保持现状（URL 兜底），绝不让抓取失败影响保存。
+	if titleWasEmpty || desc == "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		if mt, md, err := fetchPageMeta(ctx, rawURL); err == nil {
+			if titleWasEmpty && mt != "" {
+			title = mt
+		}
+			if md != "" && desc == "" {
+			desc = md
+		}
+		}
+	}
 
 	var saveErr error
 	var newID string
