@@ -204,8 +204,9 @@ func (s *Server) handleBookmarkSave(w http.ResponseWriter, r *http.Request, uid 
 	if title == "" {
 		title = rawURL
 	}
-	// 服务端兜底抓取：标题缺失（回退成 URL）或描述为空时抓页面 meta；
-	// 6s 超时，抓不到就保持现状（URL 兜底），绝不让抓取失败影响保存。
+	// 抓取优先级：扩展客户端本地优先（标签页标题 + DOM meta 描述），
+	// 缺失字段由服务端补刀（网页表单粘贴 URL 无本地抓取能力，服务端是唯一来源）。
+	// 只补缺失字段，不覆盖已有值；6s 超时，抓不到保持现状（URL 兜底）。
 	if titleWasEmpty || desc == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
