@@ -8,7 +8,9 @@ import (
 
 // 验证剪贴板页模板在「未开启密码 / 加锁 / 已解锁」三态都能解析渲染。
 func TestTemplateClipboardSecurityRender(t *testing.T) {
-	tmpl := template.Must(template.New("clipboard").ParseGlob("../../web/templates/clipboard.html"))
+	tmpl := template.Must(template.New("clipboard").Funcs(template.FuncMap{
+		"clipPreview": func(v string) string { return v },
+	}).ParseGlob("../../web/templates/clipboard.html"))
 	type data struct {
 		TextLimit       int
 		MaxFileHuman    string

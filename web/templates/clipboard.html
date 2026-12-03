@@ -86,9 +86,9 @@
 
         {{if .IsText}}
         <div class="clip-text-wrap">
-          <div class="clip-mask" data-mask="clip-{{.ID}}" data-len="{{len .Content}}">••••••••••••••••</div>
+          <div class="clip-mask" data-mask="clip-{{.ID}}">{{clipPreview .Content}}</div>
           <pre class="clip-text" id="clip-{{.ID}}" hidden></pre>
-          <button type="button" class="btn btn-sm clip-reveal" data-reveal="clip-{{.ID}}">👁 显示</button>
+          <button type="button" class="btn btn-sm clip-reveal" data-reveal="clip-{{.ID}}" data-id="{{.ID}}">👁 显示</button>
         </div>
         {{end}}
 
@@ -191,10 +191,20 @@
   document.querySelectorAll('.clip-reveal').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var id = btn.getAttribute('data-reveal');
+      var rawId = btn.getAttribute('data-id');
       var mask = document.querySelector('[data-mask="' + id + '"]');
       var pre = document.getElementById(id);
       if (!mask || !pre) return;
-      fetch('/api/v1/clipboard/item?id=' + encodeURIComponent(id), { headers: { 'Accept': 'application/json' } })
+      // 已显示 → 隐藏（回退到预览），避免重复请求
+      if (!pre.hidden) {
+        pre.hidden = true; pre.textContent = ''; mask.hidden = false;
+        btn.textContent = '👁 显示';
+        var c = document.querySelector('.clip-copy[data-copy-target="' + id + '"]');
+        if (c) { c.disabled = true; }
+        return;
+      }
+      if (!rawId) return;
+      fetch('/api/v1/clipboard/item?id=' + encodeURIComponent(rawId), { headers: { 'Accept': 'application/json' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
           if (data && data.locked) { location.reload(); return; }

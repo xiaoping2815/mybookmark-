@@ -65,7 +65,28 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 	}
 	s.summarizer = summ
 	s.staticV = staticVersion()
-	funcs := template.FuncMap{"staticV": func() string { return s.staticV }}
+	funcs := template.FuncMap{
+		"staticV": func() string { return s.staticV },
+		// 剪贴板预览：前 30% 字符（最少 12、最多 200），便于辨认是哪条内容；
+		// 完整明文仍只在点「显示」后经 API 获取。
+		"clipPreview": func(v string) string {
+			r := []rune(v)
+			if len(r) == 0 {
+				return ""
+			}
+			n := len(r) * 30 / 100
+			if n < 12 {
+				n = 12
+			}
+			if n > 200 {
+				n = 200
+			}
+			if n >= len(r) {
+				return v
+			}
+			return string(r[:n]) + "…"
+		},
+	}
 	pages := []string{"login", "list", "files", "clipboard", "tools", "settings", "privacy", "terms", "extension_connect", "shares", "share"}
 	for _, p := range pages {
 		pattern := []string{"templates/" + p + ".html"}
