@@ -517,6 +517,11 @@ func (s *Server) saveClipboardFile(r *http.Request, uid int64, f multipart.File,
 }
 
 func (s *Server) handleClipboardDelete(w http.ResponseWriter, r *http.Request, uid int64) {
+	// 与写入一致：二次密码未解锁时禁止删除（门禁页不渲染删除按钮，后端也要拦）。
+	if !s.IsClipboardUnlocked(r.Context(), uid) {
+		http.Redirect(w, r, "/clipboard", http.StatusFound)
+		return
+	}
 	id := r.PathValue("id")
 	entries, err := s.st.ListClipboard(r.Context(), uid, 200)
 	if err == nil {
