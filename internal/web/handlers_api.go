@@ -73,8 +73,9 @@ func (s *Server) apiCreateBookmark(w http.ResponseWriter, r *http.Request, uid i
 	if title == "" {
 		title = in.URL
 	}
-	// 服务端兜底抓取：标题缺失（回退成 URL）或描述为空时抓页面 meta；
-	// 6s 超时，抓不到就保持现状（URL 兜底），绝不让抓取失败影响保存。
+	// 抓取优先级：客户端本地优先（扩展读标签页标题 + DOM meta 描述），
+	// 失败/缺失的字段才由服务端补刀——只补缺失字段，绝不覆盖客户端已提供的值。
+	// API 直连调用无客户端，服务端抓取是唯一来源。6s 超时，抓不到保持现状（URL 兜底）。
 	if title == in.URL || strings.TrimSpace(in.Description) == "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
