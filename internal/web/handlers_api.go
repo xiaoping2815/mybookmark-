@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,20 @@ func (s *Server) apiCreateBookmark(w http.ResponseWriter, r *http.Request, uid i
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = in.URL
+	}
+	// 服务端兜底抓取：标题缺失（回退成 URL）或描述为空时抓页面 meta；
+	// 6s 超时，抓不到就保持现状（URL 兜底），绝不让抓取失败影响保存。
+	if title == in.URL || strings.TrimSpace(in.Description) == "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		if mt, md, err := fetchPageMeta(ctx, in.URL); err == nil {
+			if title == in.URL && mt != "" {
+				title = mt
+			}
+			if md != "" && strings.TrimSpace(in.Description) == "" {
+				in.Description = md
+			}
+		}
 	}
 	b := &model.Bookmark{
 		ID: idgen.New(), URL: in.URL, URLNorm: norm, Title: title,
