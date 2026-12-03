@@ -2144,3 +2144,18 @@ func TestClipboardLockedDuringBruteForce(t *testing.T) {
 		t.Fatalf("锁定期内页面泄漏了剪贴板内容")
 	}
 }
+
+// 回归：二次密码未解锁时不能删除剪贴板条目（后端必须拦，不能只靠前端不渲染按钮）。
+func TestClipboardDeleteLocked(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	e.postForm(t, "/settings/clipboard-password", url.Values{
+		"enabled": {"1"}, "password": {"secret-pwd-123"}, "password2": {"secret-pwd-123"},
+		"q1a": {"cat"}, "q2a": {"wang"}, "q3a": {"beijing"},
+	})
+	// 未解锁 → 删除应被重定向到 /clipboard（302），条目保留
+	resp := e.postForm(t, "/clipboard/some-fake-id/delete", url.Values{})
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("未解锁删除应 302 重定向，实际 %d", resp.StatusCode)
+	}
+}
