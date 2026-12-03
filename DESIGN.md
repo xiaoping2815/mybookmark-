@@ -773,3 +773,17 @@ session 多数会被站点风控直接踢下线；浏览器自带同步（Chrome
 - API/扩展通道同受保护：未解锁返回 {locked:true} 而非内容。
 - 端点：POST /clipboard/password/verify、POST /clipboard/password/reset（安全问题+新密码）、
   GET /clipboard/password/status、POST /settings/clipboard-password（设置/开关）。
+## 18. 元数据抓取优先级与 LLM 摘要（2026-12-03 新增）
+
+### 18.1 抓取优先级
+客户端本地优先（扩展读标签页标题 + DOM meta 描述，零网络请求），
+失败/缺失的字段才由服务端补刀（只补缺失字段，不覆盖已有值）。
+网页表单粘贴 URL 无本地抓取能力，服务端是唯一来源。
+
+### 18.2 LLM 摘要（配置驱动，默认关闭）
+- 配置：`llm.enabled / base_url / api_key / model / timeout_seconds`（OpenAI 兼容
+  chat/completions；本地 vLLM/Ollama 可空 key；env: LLM_BASE_URL/LLM_API_KEY/LLM_MODEL）。
+- 开启后 enrichMeta 流程：抓页面 og:title/og:description → 缺失时 LLM 读正文
+  （≤8000 字，跳过 script/style/nav）生成 title（≤30 字）与 description（≤120 字概述）。
+- 有 og meta 时不调用 LLM；抓取失败时 LLM 无米下锅，保持现状（URL 兜底）。
+- 关闭时行为与旧版完全一致（零影响）。

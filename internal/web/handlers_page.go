@@ -208,15 +208,14 @@ func (s *Server) handleBookmarkSave(w http.ResponseWriter, r *http.Request, uid 
 	// 缺失字段由服务端补刀（网页表单粘贴 URL 无本地抓取能力，服务端是唯一来源）。
 	// 只补缺失字段，不覆盖已有值；6s 超时，抓不到保持现状（URL 兜底）。
 	if titleWasEmpty || desc == "" {
-		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		if mt, md, err := fetchPageMeta(ctx, rawURL); err == nil {
-			if titleWasEmpty && mt != "" {
+		mt, md := s.enrichMeta(ctx, rawURL, title)
+		if titleWasEmpty && mt != "" {
 			title = mt
 		}
-			if md != "" && desc == "" {
+		if md != "" && desc == "" {
 			desc = md
-		}
 		}
 	}
 

@@ -135,6 +135,85 @@ chrome.contextMenus.onClicked.addListener(function (info, tab) {
   bookmarkPage(url, title, tab);
 });
 
+// ---------------------------------------------------------------- 被动回填
+// 用户下次点击打开某条「待回填」书签时：页面加载完成那一刻读本地标题/描述，
+// 自动 PATCH 回填（只补缺失字段；服务端抓取够不到的页面，本地一定能读到）。
+const BACKFILL_GUARD_MS = 24 * 60 * 60 * 1000; // 同一 URL 24h 内不重复尝试
+
+async function maybeBackfillOnNavigate(tabId, url) {
+  if (!/^https?:\/\//i.test(String(url))) return;
+  const got = await chrome.storage.local.get('backfillTargets');
+  const targets = got.backfillTargets || {};
+  const key = String(url);
+  const entry = targets[key] || targets[key.replace(/\/$/, '')] || targets[key + '/'];
+  if (!entry || typeof entry.id !== 'string') return;
+  const now = Date.now();
+  if (entry.ts && now - entry.ts < BACKFILL_GUARD_MS) return;
+
+  // 本地读取：标题取标签页标题；描述读 DOM meta（被动导航无用户手势，靠 host 权限）
+  let title = '';
+  let description = '';
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab && tab.title) title = String(tab.title);
+    if (chrome.scripting) {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        func: function () {
+          const m = document.querySelector('meta[property="og:description"]') ||
+                    document.querySelector('meta[name="description"]');
+          return m && m.content ? m.content.trim() : '';
+        },
+      });
+      if (results && results[0] && results[0].result) description = String(results[0].result);
+    }
+  } catch (err) {
+    entry.ts = now; // 受限页面：记时间，24h 后重试
+    targets[key] = entry;
+    try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (e) {}
+    return;
+  }
+
+  const patch = {};
+  // 标题：仅当云端标题缺失（=URL/空）且本地标题更好时才补
+  if ((entry.title === '' || entry.title === key) && title && title !== key && title.length <= 300) {
+    patch.title = title;
+  }
+  // 描述：仅当云端描述为空且本地读到时才补
+  if (entry.description === '' && description && description.length <= 2000) {
+    patch.description = description;
+  }
+  if (!patch.title && !patch.description) {
+    entry.ts = now; // 页面没读到可补内容（如站点无 meta），24h 后不再重试
+    targets[key] = entry;
+    try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (e) {}
+    return;
+  }
+
+  const settings = await getSettings();
+  if (!settings.token) return;
+  try {
+    const res = await apiUpdateBookmarkMeta(entry.id, patch, settings);
+    if (res.ok) {
+      delete targets[key]; // 回填成功：从待回填表移除
+      try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (e) {}
+    } else {
+      entry.ts = now; // 失败（PATCH 报错）记时间，避免每次导航都重试
+      targets[key] = entry;
+      try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (e) {}
+    }
+  } catch (err) {
+    entry.ts = now;
+    targets[key] = entry;
+    try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (e) {}
+  }
+}
+
+chrome.tabs.onUpdated.addListener(function (tabId, info, tab) {
+  if (info.status !== 'complete') return;
+  maybeBackfillOnNavigate(tabId, info.url || (tab && tab.url) || '');
+});
+
 chrome.commands.onCommand.addListener(function (command) {
   if (command !== 'quick-bookmark') return;
   chrome.tabs
@@ -651,6 +730,22 @@ async function importBookmarks(items) {
     }
 
     await saveBookmarkMap(map);
+
+    // 维护「待回填」表：标题缺失（=URL）或描述为空的书签，
+    // 等用户下次点击打开该页时由本地回填（服务端够不到的页面本地能读到）。
+    const targets = {};
+    for (let i = 0; i < list.length; i += 1) {
+      const raw = list[i];
+      if (!raw || typeof raw.id !== 'string' || !raw.id) continue;
+      const url = String(raw.url || '');
+      if (!/^https?:\/\//i.test(url)) continue;
+      const t = String(raw.title || '');
+      const d = String(raw.description || '');
+      if (t === '' || t === url || d === '') {
+        targets[url] = { id: raw.id, title: t, description: d, ts: 0 };
+      }
+    }
+    try { await chrome.storage.local.set({ backfillTargets: targets }); } catch (err) { /* 配额不足：下轮同步重建 */ }
   } finally {
     importing = false;
   }

@@ -58,6 +58,17 @@ type Config struct {
 	Upload  Upload     `yaml:"upload"`
 	History HistoryCfg `yaml:"history"`
 	Auth    Auth       `yaml:"auth"`
+	LLM     LLM        `yaml:"llm"`
+}
+
+// LLM 摘要配置（OpenAI 兼容 chat/completions）。enabled=false 时完全不初始化，
+// 元数据抓取失败/缺失时不用 LLM，行为与旧版一致。
+type LLM struct {
+	Enabled bool   `yaml:"enabled"`
+	BaseURL string `yaml:"base_url"` // 例如 https://api.example.com/v1
+	APIKey  string `yaml:"api_key"`  // 可空（本地 vLLM 等无需鉴权）
+	Model   string `yaml:"model"`    // 例如 gpt-4o-mini / deepseek-chat
+	Timeout int    `yaml:"timeout_seconds"`
 }
 
 // Load 读取配置文件；文件不存在时仅使用默认值与环境变量（便于容器内测试）。
@@ -98,6 +109,9 @@ func applyEnv(c *Config) {
 	set(&c.Data.Dir, "DATA_DIR")
 	set(&c.Data.TokenEncKey, "TOKEN_ENC_KEY")
 	set(&c.Data.ClipboardEncKey, "CLIPBOARD_ENC_KEY")
+	set(&c.LLM.BaseURL, "LLM_BASE_URL")
+	set(&c.LLM.APIKey, "LLM_API_KEY")
+	set(&c.LLM.Model, "LLM_MODEL")
 }
 
 func applyDefaults(c *Config) {
@@ -109,6 +123,9 @@ func applyDefaults(c *Config) {
 	}
 	if c.Data.Dir == "" {
 		c.Data.Dir = "./data"
+	}
+	if c.LLM.Timeout <= 0 {
+		c.LLM.Timeout = 30
 	}
 	if c.Sync.DebounceSeconds <= 0 {
 		c.Sync.DebounceSeconds = 1
