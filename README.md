@@ -7,6 +7,8 @@
 > 服务端 Go 实现（零 CGO，单二进制）；前端 Go template + 原生 CSS/JS（无 React/Vite 构建）；
 > 浏览器扩展 Manifest V3（纯原生 JS）。隐私政策 / 服务条款页面开箱即用，登录前强制同意。
 
+🌐 **项目官网（功能介绍与界面预览）：https://xiaoping2815.github.io/mybookmark-/**
+
 ## 功能
 
 - **书签**：多级文件夹（增删改）、标签、收藏、全文搜索（SQLite FTS5 trigram + LIKE 兜底）、Chrome/Firefox 书签 HTML 导入导出
