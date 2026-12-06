@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的书签 · 你的数据，存在你自己的网盘</title>
+<meta name="description" content="多用户书签、剪贴板、浏览历史与文件管理服务。百度网盘 OAuth 登录，权威数据存在你自己的网盘，SQLite 只做索引。">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="#top"><span class="brand-ic">🔖</span> 我的书签</a>
+  <nav class="nav-links">
+    <a href="#features">功能</a>
+    <a href="#screens">界面</a>
+    <a href="#privacy">隐私</a>
+    <a href="#start">快速开始</a>
+  </nav>
+  <a class="btn btn-p" href="https://github.com/xiaoping2815/mybookmark-" target="_blank" rel="noopener">GitHub ★</a>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="hero-inner">
+    <div class="hero-copy">
+      <span class="badge">开源 · 自托管 · Go 单二进制</span>
+      <h1>你的书签与数据，<br><em>存在你自己的网盘里</em></h1>
+      <p class="lead">多用户书签 / 剪贴板 / 浏览历史 / 文件管理服务。百度网盘扫码登录，数据权威副本始终在你自己的网盘，服务端 SQLite 只是可重建的索引。不依赖中心化大数据库，不碰你网盘里的其他文件。</p>
+      <div class="hero-acts">
+        <a class="btn btn-p btn-lg" href="#start">立即部署</a>
+        <a class="btn btn-ghost btn-lg" href="https://gitee.com/e7e7e7/mybookmark" target="_blank" rel="noopener">Gitee 镜像</a>
+      </div>
+      <div class="hero-meta">
+        <span>✅ 零 CGO · 单文件部署</span>
+        <span>✅ MIT 开源</span>
+        <span>✅ 浏览器扩展</span>
+      </div>
+    </div>
+    <div class="hero-art">
+      <img src="screenshots/hero.svg" alt="产品界面预览">
+    </div>
+  </div>
+</section>
+
+<section class="strip">
+  <div class="strip-inner">
+    <div><b>网盘即数据库</b><span>权威数据在 /apps/我的书签/{uk}/</span></div>
+    <div><b>端到端自托管</b><span>一个二进制 + 一份配置即可运行</span></div>
+    <div><b>多端同步</b><span>书签 / 历史 / 剪贴板跨设备可达</span></div>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="sec-head">
+    <span class="kicker">FEATURES</span>
+    <h2>你要的功能，都在这里</h2>
+    <p>从书签管理到跨端同步，从安全加密到 LLM 智能摘要，一个自托管服务全部搞定。</p>
+  </div>
+  <div class="grid">
+    <article class="card"><div class="ic">🔖</div><h3>多级书签管理</h3><p>文件夹、标签、收藏、全文搜索（FTS5 trigram + 中文 LIKE 兜底），Chrome / Firefox HTML 一键导入导出。</p></article>
+    <article class="card"><div class="ic">🔄</div><h3>写穿同步</h3><p>改动 5 秒去抖上传网盘，每小时自动对账；冲突显式处理，绝不悄悄覆盖。</p></article>
+    <article class="card"><div class="ic">📋</div><h3>安全剪贴板</h3><p>AES-256-GCM 加密存储，默认只预览前 30%；可选二次密码 + 安全问题找回，暴力破解自动锁定。</p></article>
+    <article class="card"><div class="ic">🌐</div><h3>跨端历史同步</h3><p>浏览器历史经网盘跨设备写回本地浏览器，原生地址栏即可联想；开关默认关闭，随时可清理。</p></article>
+    <article class="card"><div class="ic">📁</div><h3>网盘文件管理</h3><p>浏览 / 下载 / 上传，4MB 分片断点续传，单文件 ≤1GB，使用你自己的网盘配额。</p></article>
+    <article class="card"><div class="ic">🤖</div><h3>LLM 智能摘要</h3><p>元数据客户端本地优先、服务端补刀；可选 LLM 读取正文生成标题与内容概述，配置即用。</p></article>
+    <article class="card"><div class="ic">🧩</div><h3>浏览器扩展</h3><p>MV3 扩展复用同一套 JSON API，一键收藏当前页，书签与历史双向同步。</p></article>
+    <article class="card"><div class="ic">🔐</div><h3>百度网盘 OAuth</h3><p>扫码即登录注册，令牌加密落库，会话 HttpOnly Cookie，API Token 仅存 SHA-256。</p></article>
+  </div>
+</section>
+
+<section class="section alt" id="screens">
+  <div class="sec-head">
+    <span class="kicker">SCREENSHOTS</span>
+    <h2>界面一览</h2>
+    <p>以下为界面示意图，展示核心页面布局。</p>
+  </div>
+  <div class="shots">
+    <figure class="shot">
+      <img src="screenshots/bookmarks.svg" alt="书签列表界面示意">
+      <figcaption>书签列表 · 多级目录与全文搜索</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="screenshots/clipboard.svg" alt="剪贴板界面示意">
+      <figcaption>安全剪贴板 · 加密存储与逐条显示</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="screenshots/settings.svg" alt="设置界面示意">
+      <figcaption>设置页 · 跨端同步与安全选项</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="screenshots/extension.svg" alt="浏览器扩展示意">
+      <figcaption>浏览器扩展 · 一键收藏与同步</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="privacy">
+  <div class="privacy-wrap">
+    <div class="privacy-copy">
+      <span class="kicker">PRIVACY FIRST</span>
+      <h2>数据主权，永远在你手上</h2>
+      <p>这是一个"外挂式"同步层：所有用户内容的权威副本都存在你自己的百度网盘应用目录里。服务端只有一份可随时重建的 SQLite 索引与会话状态。</p>
+      <ul class="ticks">
+        <li>网盘即权威：历史 JSONL、书签 JSON、剪贴板、文件都在你的网盘</li>
+        <li>服务端 SQLite 只是索引/缓存，删掉也能从网盘重建</li>
+        <li>剪贴板内容 AES-256-GCM 加密，密钥由你配置，服务端不存明文</li>
+        <li>不碰你网盘里的其他文件，权限最小化</li>
+      </ul>
+    </div>
+    <div class="privacy-art"><img src="screenshots/privacy.svg" alt="数据存储结构示意"></div>
+  </div>
+</section>
+
+<section class="section alt" id="start">
+  <div class="sec-head">
+    <span class="kicker">QUICK START</span>
+    <h2>三步开始</h2>
+    <p>一个二进制、一份配置、一个网盘应用目录，就是全部。</p>
+  </div>
+  <div class="steps">
+    <div class="step"><span>1</span><h3>克隆仓库</h3><pre>git clone https://gitee.com/e7e7e7/mybookmark.git
+cd mybookmark</pre></div>
+    <div class="step"><span>2</span><h3>填写配置</h3><pre>cp configs/config.example.yaml configs/config.yaml
+# 填入百度 AppKey / SecretKey 与两个加密 key</pre></div>
+    <div class="step"><span>3</span><h3>构建运行</h3><pre>make build &amp;&amp; make run
+# 或 docker compose up -d --build</pre></div>
+  </div>
+  <p class="note">访问站点后用百度网盘扫码登录即可。完整配置项与部署说明见仓库 README 与 DESIGN.md。</p>
+</section>
+</main>
+
+<footer>
+  <div class="foot-inner">
+    <div><span class="brand-ic">🔖</span> <b>我的书签</b> · 你的数据，存在你自己的网盘</div>
+    <div class="foot-links">
+      <a href="https://gitee.com/e7e7e7/mybookmark" target="_blank" rel="noopener">Gitee</a>
+      <a href="https://github.com/xiaoping2815/mybookmark-" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://gitee.com/e7e7e7/mybookmark/blob/main/DESIGN.md" target="_blank" rel="noopener">设计文档</a>
+    </div>
+  </div>
+  <div class="foot-credit">本项目由 <b>中国电信天翼 AI 的 Xing4.1-Preview</b> 模型大力支持 · 限时免费中</div>
+</footer>
+</body>
+</html>

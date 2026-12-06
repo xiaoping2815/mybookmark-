@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="480" viewBox="0 0 760 480" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f7f9fd"/><stop offset="1" stop-color="#eaf0fb"/></linearGradient><linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#2f6fed"/><stop offset="1" stop-color="#5b8dee"/></linearGradient><filter id="sh"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1a3a7a" flood-opacity="0.15"/></filter></defs>
+<rect width="760" height="480" fill="url(#bg)"/>
+<!-- browser mock -->
+<rect x="30" y="30" width="700" height="420" rx="10" fill="#fff" filter="url(#sh)"/>
+<rect x="30" y="30" width="700" height="34" rx="10" fill="#f2f4f8"/><rect x="30" y="56" width="700" height="8" fill="#f2f4f8"/>
+<circle cx="52" cy="47" r="4.5" fill="#ff6b6b"/><circle cx="68" cy="47" r="4.5" fill="#ffc078"/><circle cx="84" cy="47" r="4.5" fill="#51cf66"/>
+<rect x="120" y="38" width="480" height="18" rx="9" fill="#fff" stroke="#e3e7ef"/><text x="132" y="51" font-size="9.5" fill="#9aa3b0">https://github.com/example/project</text>
+<!-- extension popup -->
+<rect x="440" y="76" width="266" height="352" rx="10" fill="#fff" stroke="#dfe4ee" filter="url(#sh)"/>
+<rect x="440" y="76" width="266" height="46" rx="10" fill="url(#hdr)"/>
+<text x="456" y="105" font-size="13" font-weight="700" fill="#fff">🔖 我的书签</text>
+<rect x="652" y="90" width="40" height="18" rx="9" fill="#ffffff33"/><text x="660" y="103" font-size="9" fill="#fff">v1.2</text>
+<text x="456" y="148" font-size="10" fill="#9aa3b0">当前页面</text>
+<text x="456" y="168" font-size="11" font-weight="600" fill="#2a3040">example/project - GitHub</text>
+<rect x="456" y="182" width="234" height="26" rx="6" fill="#f5f7fb" stroke="#e3e7ef"/><text x="466" y="199" font-size="9.5" fill="#9aa3b0">标题（可选）…</text>
+<rect x="456" y="216" width="234" height="130" rx="6" fill="#f5f7fb" stroke="#e3e7ef"/><text x="466" y="236" font-size="9.5" fill="#9aa3b0">描述（自动读取页面 meta）…</text>
+<rect x="456" y="358" width="234" height="30" rx="7" fill="#2f6fed"/><text x="530" y="378" font-size="11" font-weight="700" fill="#fff">收藏到书签</text>
+<line x1="456" y1="400" x2="690" y2="400" stroke="#eef0f5"/>
+<text x="456" y="418" font-size="9.5" fill="#5a6473">☁️ 云同步：书签 + 历史</text>
+<rect x="628" y="406" width="54" height="18" rx="9" fill="#e6f7ee"/><text x="638" y="419" font-size="9" fill="#2f9e54">已开启</text>
+<!-- hint arrow -->
+<path d="M 400 240 Q 430 200 448 180" stroke="#2f6fed" stroke-width="2" fill="none" stroke-dasharray="4 3"/>
+<text x="300" y="212" font-size="11" fill="#2f6fed" font-weight="600">点击扩展图标 →</text>
+<text x="300" y="232" font-size="9.5" fill="#9aa3b0">一键收藏当前页到你的网盘</text>
+</svg>

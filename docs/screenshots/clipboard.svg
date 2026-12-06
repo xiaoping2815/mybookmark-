@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="480" viewBox="0 0 760 480" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f7f9fd"/><stop offset="1" stop-color="#eaf0fb"/></linearGradient><linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#2f6fed"/><stop offset="1" stop-color="#5b8dee"/></linearGradient><filter id="sh"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1a3a7a" flood-opacity="0.15"/></filter></defs>
+<rect width="760" height="480" fill="url(#bg)"/><rect x="20" y="18" width="720" height="444" rx="10" fill="#fff" filter="url(#sh)"/>
+<rect x="20" y="18" width="720" height="34" rx="10" fill="#f2f4f8"/><rect x="20" y="44" width="720" height="8" fill="#f2f4f8"/>
+<circle cx="42" cy="35" r="4.5" fill="#ff6b6b"/><circle cx="58" cy="35" r="4.5" fill="#ffc078"/><circle cx="74" cy="35" r="4.5" fill="#51cf66"/>
+<rect x="20" y="52" width="720" height="42" fill="url(#hdr)"/><text x="38" y="78" font-size="14" font-weight="700" fill="#fff">📋 我的剪贴板</text>
+<rect x="600" y="63" width="112" height="20" rx="10" fill="#fff3e6"/><text x="612" y="77" font-size="9.5" fill="#d48806">🔒 已加密 · 已加锁</text>
+<rect x="20" y="94" width="300" height="368" fill="#fafbfe"/><line x1="320" y1="94" x2="320" y2="462" stroke="#e8ebf0"/>
+<text x="38" y="122" font-size="12" font-weight="700">文本</text>
+<rect x="38" y="134" width="264" height="110" rx="8" fill="#fff" border-color="#e3e7ef" stroke="#e3e7ef"/><text x="50" y="155" font-size="10" fill="#9aa3b0">粘贴或输入文本…</text>
+<rect x="248" y="228" width="46" height="12" rx="5" fill="#2f6fed"/>
+<text x="38" y="278" font-size="12" font-weight="700">文件</text>
+<rect x="38" y="290" width="264" height="60" rx="8" fill="#f5f7fb" stroke="#d8dfeb" stroke-dasharray="5 4"/><text x="112" y="326" font-size="11" fill="#9aa3b0">📎 拖拽文件到此处</text>
+<text x="340" y="122" font-size="12" font-weight="700">最近条目</text>
+<g>
+<rect x="340" y="134" width="380" height="84" rx="8" fill="#fff" stroke="#eef0f5"/>
+<text x="354" y="153" font-size="9.5" fill="#2f6fed">文本</text><text x="410" y="153" font-size="9.5" fill="#9aa3b0">今天 14:32 · Chrome</text>
+<rect x="354" y="162" width="352" height="30" rx="5" fill="#fafbfe" stroke="#e8ebf0"/><text x="364" y="181" font-size="10" fill="#5a6473">base_url: https://api.example.com/…</text>
+<rect x="354" y="196" width="56" height="16" rx="5" fill="#e8f0ff"/><text x="362" y="207" font-size="9" fill="#2f6fed">👁 显示</text>
+<rect x="416" y="196" width="56" height="16" rx="5" fill="#f5f7fb" stroke="#e3e7ef"/><text x="430" y="207" font-size="9" fill="#9aa3b0">复制</text>
+</g>
+<g>
+<rect x="340" y="228" width="380" height="84" rx="8" fill="#fff" stroke="#eef0f5"/>
+<text x="354" y="247" font-size="9.5" fill="#e8890c">文件</text><text x="410" y="247" font-size="9.5" fill="#9aa3b0">昨天 · Firefox</text>
+<text x="354" y="270" font-size="10" fill="#2a3040">📎 design-spec.pdf  ·  2.4 MB</text>
+<rect x="354" y="282" width="56" height="16" rx="5" fill="#e8f0ff"/><text x="362" y="293" font-size="9" fill="#2f6fed">校验</text>
+<rect x="416" y="282" width="56" height="16" rx="5" fill="#f5f7fb" stroke="#e3e7ef"/><text x="426" y="293" font-size="9" fill="#9aa3b0">下载</text>
+</g>
+<g>
+<rect x="340" y="322" width="380" height="84" rx="8" fill="#fff" stroke="#eef0f5"/>
+<text x="354" y="341" font-size="9.5" fill="#2f6fed">文本</text><text x="410" y="341" font-size="9.5" fill="#9aa3b0">3 天前 · API</text>
+<rect x="354" y="350" width="352" height="30" rx="5" fill="#fafbfe" stroke="#e8ebf0"/><text x="364" y="369" font-size="10" fill="#5a6473">会议纪要：下周发布计划与分工…</text>
+<rect x="354" y="384" width="56" height="16" rx="5" fill="#e8f0ff"/><text x="362" y="395" font-size="9" fill="#2f6fed">👁 显示</text>
+</g>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f7f9fd"/><stop offset="1" stop-color="#eaf0fb"/></linearGradient>
+    <linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#2f6fed"/><stop offset="1" stop-color="#5b8dee"/></linearGradient>
+    <filter id="sh"><feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#1a3a7a" flood-opacity="0.18"/></filter>
+  </defs>
+  <rect width="720" height="500" rx="14" fill="url(#bg)"/>
+  <!-- browser chrome -->
+  <rect x="26" y="24" width="668" height="452" rx="10" fill="#fff" filter="url(#sh)"/>
+  <rect x="26" y="24" width="668" height="38" rx="10" fill="#f2f4f8"/>
+  <rect x="26" y="52" width="668" height="10" fill="#f2f4f8"/>
+  <circle cx="48" cy="43" r="5" fill="#ff6b6b"/><circle cx="66" cy="43" r="5" fill="#ffc078"/><circle cx="84" cy="43" r="5" fill="#51cf66"/>
+  <rect x="110" y="34" width="450" height="18" rx="9" fill="#fff" stroke="#e3e7ef"/>
+  <text x="122" y="47" font-size="10" fill="#9aa3b0">mybookmark.local / 我的书签</text>
+  <!-- app header -->
+  <rect x="26" y="62" width="668" height="46" fill="url(#hdr)"/>
+  <text x="46" y="91" font-size="15" font-weight="700" fill="#fff">🔖 我的书签</text>
+  <text x="560" y="91" font-size="11" fill="#dbe7ff">搜索、标签、同步</text>
+  <!-- sidebar -->
+  <rect x="26" y="108" width="160" height="368" fill="#fafbfe"/>
+  <line x1="186" y1="108" x2="186" y2="476" stroke="#e8ebf0"/>
+  <text x="44" y="136" font-size="11" font-weight="700" fill="#9aa3b0">目录</text>
+  <rect x="38" y="146" width="136" height="26" rx="6" fill="#e8f0ff"/>
+  <text x="50" y="163" font-size="11" fill="#2f6fed">📚 全部书签</text>
+  <text x="50" y="195" font-size="11" fill="#5a6473">⭐ 收藏</text>
+  <text x="50" y="223" font-size="11" fill="#5a6473">🗂 开发工具</text>
+  <text x="64" y="249" font-size="11" fill="#5a6473">├ GitHub</text>
+  <text x="64" y="273" font-size="11" fill="#5a6473">├ 文档</text>
+  <text x="50" y="299" font-size="11" fill="#5a6473">🗂 学习资料</text>
+  <text x="50" y="325" font-size="11" fill="#5a6473">🗂 AI 研究</text>
+  <text x="50" y="351" font-size="11" fill="#5a6473">📋 剪贴板</text>
+  <text x="50" y="377" font-size="11" fill="#5a6473">🌐 浏览历史</text>
+  <text x="50" y="403" font-size="11" fill="#5a6473">⚙️ 设置</text>
+  <!-- search -->
+  <rect x="200" y="124" width="474" height="32" rx="8" fill="#f5f7fb" stroke="#e3e7ef"/>
+  <text x="214" y="145" font-size="11" fill="#9aa3b0">🔍 搜索书签、标签、URL…</text>
+  <!-- list rows -->
+  <g font-size="11" fill="#2a3040">
+    <rect x="200" y="168" width="474" height="48" rx="8" fill="#fff" stroke="#eef0f5"/>
+    <circle cx="222" cy="192" r="10" fill="#e8f0ff"/><text x="218" y="196" font-size="10" fill="#2f6fed">G</text>
+    <text x="242" y="187" font-weight="600">GitHub - 开源项目集合</text>
+    <text x="242" y="204" font-size="10" fill="#9aa3b0">github.com · 开发工具 · 3 天前</text>
+    <rect x="200" y="224" width="474" height="48" rx="8" fill="#fff" stroke="#eef0f5"/>
+    <circle cx="222" cy="248" r="10" fill="#fff3e6"/><text x="218" y="252" font-size="10" fill="#e8890c">M</text>
+    <text x="242" y="243" font-weight="600">LLM 摘要与元数据抓取设计</text>
+    <text x="242" y="260" font-size="10" fill="#9aa3b0">docs.internal · AI 研究 · 5 天前</text>
+    <rect x="200" y="280" width="474" height="48" rx="8" fill="#fff" stroke="#eef0f5"/>
+    <circle cx="222" cy="304" r="10" fill="#e6f7ee"/><text x="218" y="308" font-size="10" fill="#2f9e54">V</text>
+    <text x="242" y="299" font-weight="600">V2EX - 开发者社区</text>
+    <text x="242" y="316" font-size="10" fill="#9aa3b0">v2ex.com · 学习资料 · 1 周前</text>
+    <rect x="200" y="336" width="474" height="48" rx="8" fill="#fff" stroke="#eef0f5"/>
+    <circle cx="222" cy="360" r="10" fill="#f3e8ff"/><text x="218" y="364" font-size="10" fill="#8b5cf6">B</text>
+    <text x="242" y="355" font-weight="600">百度网盘 OpenAPI 文档</text>
+    <text x="242" y="372" font-size="10" fill="#9aa3b0">pan.baidu.com · 开发工具 · 2 周前</text>
+  </g>
+  <!-- floating badge -->
+  <rect x="470" y="404" width="190" height="46" rx="10" fill="#0f1c33" opacity="0.94"/>
+  <text x="486" y="423" font-size="10" fill="#69dba0">●</text>
+  <text x="500" y="423" font-size="10" fill="#fff">数据已同步到你的网盘</text>
+  <text x="486" y="440" font-size="9" fill="#8fa3c4">/apps/我的书签/{uk}/</text>
+</svg>

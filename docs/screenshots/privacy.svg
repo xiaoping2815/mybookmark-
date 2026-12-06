@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="400" viewBox="0 0 560 400" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f7f9fd"/><stop offset="1" stop-color="#eaf0fb"/></linearGradient><filter id="sh"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#1a3a7a" flood-opacity="0.15"/></filter></defs>
+<rect width="560" height="400" rx="12" fill="url(#bg)"/>
+<!-- device boxes -->
+<g filter="url(#sh)">
+<rect x="30" y="70" width="130" height="70" rx="10" fill="#fff"/><text x="52" y="100" font-size="11" font-weight="700">💻 设备 A</text><text x="52" y="120" font-size="9.5" fill="#9aa3b0">Chrome 浏览器</text>
+<rect x="30" y="180" width="130" height="70" rx="10" fill="#fff"/><text x="52" y="210" font-size="11" font-weight="700">📱 设备 B</text><text x="52" y="230" font-size="9.5" fill="#9aa3b0">Firefox 浏览器</text>
+<rect x="30" y="290" width="130" height="70" rx="10" fill="#fff"/><text x="52" y="320" font-size="11" font-weight="700">🖥 设备 C</text><text x="52" y="340" font-size="9.5" fill="#9aa3b0">Web 页面</text>
+</g>
+<!-- arrows -->
+<g stroke="#2f6fed" stroke-width="2" fill="none"><path d="M 162 105 L 218 165"/><path d="M 162 215 L 218 215"/><path d="M 162 325 L 218 265"/></g>
+<g fill="#2f6fed"><polygon points="218,165 210,158 214,168"/><polygon points="218,215 208,210 208,220"/><polygon points="218,265 214,262 210,272"/></g>
+<!-- central server -->
+<rect x="222" y="140" width="120" height="150" rx="12" fill="#0f1c33" filter="url(#sh)"/>
+<text x="246" y="172" font-size="11" font-weight="700" fill="#fff">服务端</text>
+<text x="240" y="194" font-size="9" fill="#8fa3c4">SQLite 索引 / 缓存</text>
+<text x="236" y="212" font-size="8.5" fill="#69dba0">（可重建，非权威）</text>
+<line x1="240" y1="228" x2="324" y2="228" stroke="#ffffff33"/>
+<text x="240" y="248" font-size="9" fill="#8fa3c4">书签全文字索引</text>
+<text x="240" y="266" font-size="9" fill="#8fa3c4">会话 / API Token</text>
+<!-- arrow to netdisk -->
+<path d="M 344 215 L 398 215" stroke="#e8890c" stroke-width="2.5" fill="none"/>
+<polygon points="398,215 388,209 388,221" fill="#e8890c"/>
+<text x="346" y="204" font-size="8.5" fill="#e8890c">写穿 / 拉取</text>
+<!-- netdisk -->
+<rect x="402" y="120" width="132" height="190" rx="12" fill="#fff8ec" stroke="#ffd591" filter="url(#sh)"/>
+<text x="424" y="152" font-size="12" font-weight="700" fill="#d48806">☁️ 你的网盘</text>
+<text x="418" y="176" font-size="9" fill="#8a6d3b">/apps/我的书签/{uk}/</text>
+<line x1="418" y1="188" x2="518" y2="188" stroke="#ffd591"/>
+<text x="418" y="208" font-size="9" fill="#8a6d3b">📄 bookmarks.json</text>
+<text x="418" y="228" font-size="9" fill="#8a6d3b">📄 history/*.jsonl</text>
+<text x="418" y="248" font-size="9" fill="#8a6d3b">📄 clipboard.json（密文）</text>
+<text x="418" y="268" font-size="9" fill="#8a6d3b">📁 files / prefs.json</text>
+<rect x="418" y="282" width="100" height="20" rx="6" fill="#fff3e6"/><text x="426" y="296" font-size="8.5" fill="#d48806">权威副本 ✓</text>
+</svg>
