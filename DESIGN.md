@@ -787,3 +787,28 @@ session 多数会被站点风控直接踢下线；浏览器自带同步（Chrome
   （≤8000 字，跳过 script/style/nav）生成 title（≤30 字）与 description（≤120 字概述）。
 - 有 og meta 时不调用 LLM；抓取失败时 LLM 无米下锅，保持现状（URL 兜底）。
 - 关闭时行为与旧版完全一致（零影响）。
+
+## 19. 扫码登录（会话迁移，2026-12-12 新增）
+
+### 19.1 定位
+百度不提供二维码授权接口（官方 FAQ：只能在百度页面登录授权），故本站扫码不是百度 OAuth，
+而是「会话迁移」：已登录设备确认后，服务端为发起端**签发全新会话**，不搬运任何 Cookie/凭据。
+首次登录仍需百度授权；之后新设备扫码即可。
+
+### 19.2 双令牌安全模型（关键）
+- qrId（144bit 随机）进二维码，公开可偷拍；pollSecret（256bit 随机）只存哈希、只在发起端 JS 内存，
+  **不进二维码**——偷拍二维码者没有 pollSecret 无法轮询、无法窃取会话。
+- csrf token 只存库、由确认页从库读出后放表单，不进二维码——跨站无法伪造确认。
+- 确认端点 requireUser（未登录扫了也确认不了）；状态端点必须同时提供 qrId+pollSecret，
+  错 secret 一律回 expired（不泄漏码是否存在）。
+- 确认用条件 UPDATE（仅 pending 可确认，防重复/竞态）；消费用事务校验哈希+状态+过期后**原子删除**
+  （一次性，防重复轮询拿会话）。
+- 生成端点按 IP 限流（1 分钟 10 次）；5 分钟过期；每次生成顺带清理过期码。
+
+### 19.3 端点
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | /api/v1/login/qr/create | 免登录，返回 qrId/pollSecret/qrData(PNG data URI) |
+| GET | /api/v1/login/qr/status?code=&secret= | 免登录轮询，pending/ok/expired，ok 时签发会话 Cookie |
+| GET | /login/qr/confirm?code= | 需登录，确认页（含 csrf 隐藏字段） |
+| POST | /login/qr/confirm | 需登录，带 qrId+csrf 确认 |

@@ -670,3 +670,8 @@ select.ipt{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .pwd-gate .q{margin-bottom:10px}
 .pwd-gate .q .ipt{width:100%}
 .chip-lock{background:#fff7e6;color:#d48806;border-color:#ffd591}
+/* 扫码登录 */
+.qr-login{margin-top:18px}
+.qr-sep{display:flex;align-items:center;gap:10px;color:var(--ink-3);font-size:12px;margin-bottom:12px}
+.qr-sep:before,.qr-sep:after{content:"";flex:1;height:1px;background:var(--line)}
+.qr-img{display:block;width:200px;height:200px;margin:12px auto;border:1px solid var(--line);border-radius:8px;background:#fff}

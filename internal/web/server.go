@@ -45,6 +45,9 @@ type Server struct {
 
 	clipboardMu      sync.Mutex
 	clipboardUnlocks map[int64]int64 // 剪贴板二次密码 unlock token 到期时间（unix），内存 + TTL
+
+	qrCreateMu   sync.Mutex
+	qrCreateHits map[string][]time.Time // 扫码码生成限流：按 IP 记录最近时间戳
 }
 
 // New 构造 Server 并解析模板。
@@ -58,6 +61,7 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 		tmpDir:           path.Join(cfg.Data.Dir, "tmp"),
 		inflight:         map[int64]int{},
 		clipboardUnlocks: map[int64]int64{},
+		qrCreateHits:     map[string][]time.Time{},
 	}
 	summ, err := summarizer.New(cfg.LLM)
 	if err != nil {
@@ -87,10 +91,10 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Engine
 			return string(r[:n]) + "…"
 		},
 	}
-	pages := []string{"login", "list", "files", "clipboard", "tools", "settings", "privacy", "terms", "extension_connect", "shares", "share"}
+	pages := []string{"login", "qrconfirm", "list", "files", "clipboard", "tools", "settings", "privacy", "terms", "extension_connect", "shares", "share"}
 	for _, p := range pages {
 		pattern := []string{"templates/" + p + ".html"}
-		if p != "login" && p != "extension_connect" && p != "share" {
+		if p != "login" && p != "qrconfirm" && p != "extension_connect" && p != "share" {
 			pattern = append([]string{"templates/layout.html"}, pattern...)
 		}
 		t, err := template.New(p).Funcs(funcs).ParseFS(webui.FS, pattern...)
@@ -132,6 +136,12 @@ func (s *Server) Router() http.Handler {
 	mux.HandleFunc("GET /login/baidu", s.handleLoginStart)
 	mux.HandleFunc("POST /login/consent", s.handleLoginConsent)
 	mux.HandleFunc("GET /oauth/callback", s.handleOAuthCallback)
+
+	// 扫码登录（会话迁移）：生成/轮询免登录，确认需已登录
+	mux.HandleFunc("POST /api/v1/login/qr/create", s.handleLoginQRCreate)
+	mux.HandleFunc("GET /api/v1/login/qr/status", s.handleLoginQRStatus)
+	mux.HandleFunc("GET /login/qr/confirm", s.requireUser(s.handleLoginQRConfirmPage))
+	mux.HandleFunc("POST /login/qr/confirm", s.requireUser(s.handleLoginQRConfirm))
 
 	// 浏览器扩展：下载包（免登录）与一键连接页
 	mux.HandleFunc("GET /extension/download/{browser}", s.handleExtensionDownload)

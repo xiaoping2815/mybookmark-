@@ -84,6 +84,15 @@ type LoginPage struct {
 	Error   string
 }
 
+// QRConfirmPage 是扫码确认页（已登录设备扫二维码后看到）。
+type QRConfirmPage struct {
+	QRID      string
+	CSRFToken string
+	Expires   string
+	Error     string
+	Done      bool
+}
+
 // FileView 是网盘文件行。
 type FileView struct {
 	Path      string

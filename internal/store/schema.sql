@@ -198,3 +198,16 @@ CREATE TABLE IF NOT EXISTS clipboard_password_lock (
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     locked_until    INTEGER NOT NULL DEFAULT 0
 );
+
+-- 扫码登录（会话迁移）：双令牌设计。
+-- qr_id 进二维码（公开、可偷拍）；poll_secret 只存哈希，仅发起端持有，
+-- 偷拍二维码者没有 poll_secret 无法窃取会话。
+CREATE TABLE IF NOT EXISTS login_qr (
+    qr_id         TEXT PRIMARY KEY,
+    poll_hash     TEXT    NOT NULL,
+    uid           INTEGER NOT NULL DEFAULT 0,
+    status        TEXT    NOT NULL DEFAULT 'pending',
+    csrf_token    TEXT    NOT NULL DEFAULT '',
+    expires_at    INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL
+);

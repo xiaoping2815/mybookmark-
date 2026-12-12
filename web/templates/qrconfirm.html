@@ -1,0 +1,31 @@
+{{/* 扫码确认页：独立页面（无 layout），已登录设备扫码后看到 */}}
+{{define "content"}}
+<div class="auth">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="mark">书</span>
+      <span class="brand-tx"><b>我的书签</b><small>扫码登录确认</small></span>
+    </div>
+
+    {{if .Error}}
+      <h1 class="auth-title">无法确认</h1>
+      <div class="alert alert-err" role="alert">⚠ {{.}}</div>
+    {{else if .Done}}
+      <h1 class="auth-title">✅ 已确认</h1>
+      <p class="auth-sub">新设备即将自动登录。你可以关闭这个页面。</p>
+    {{else}}
+      <h1 class="auth-title">确认登录到新设备？</h1>
+      <p class="auth-sub">你当前已登录。点击下方按钮，将把你的登录态授权给另一台设备（在它上面显示二维码的设备）。</p>
+      <div class="alert alert-warn" role="alert">⚠ 只在你本人发起的登录上确认；若非你操作，请关闭页面。</div>
+      <p class="auth-note">该授权码将于 {{.Expires}} 过期，且仅能使用一次。</p>
+      <form method="post" action="/login/qr/confirm" class="consent-form">
+        <input type="hidden" name="qrId" value="{{.QRID}}">
+        <input type="hidden" name="csrf" value="{{.CSRFToken}}">
+        <button class="btn btn-p btn-block btn-lg" type="submit">确认登录</button>
+      </form>
+    {{end}}
+
+    <p class="auth-legal"><a href="/privacy">隐私政策</a> · <a href="/terms">服务条款</a></p>
+  </div>
+</div>
+{{end}}

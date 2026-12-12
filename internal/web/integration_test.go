@@ -2159,3 +2159,61 @@ func TestClipboardDeleteLocked(t *testing.T) {
 		t.Fatalf("未解锁删除应 302 重定向，实际 %d", resp.StatusCode)
 	}
 }
+
+// 扫码登录（会话迁移）全流程：生成 → 未登录轮询 pending → 已登录确认 → 轮询获得会话。
+// 扫码登录（会话迁移）全流程：生成 → pending → secret 校验 → 已登录确认 → 轮询 ok → 码一次性。
+func TestLoginQRFlow(t *testing.T) {
+	e := setup(t)
+	// 1) 未登录生成二维码
+	resp, body := e.postJSON(t, "/api/v1/login/qr/create", map[string]any{})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("生成失败 %d: %s", resp.StatusCode, body)
+	}
+	var create struct {
+		QRID   string `json:"qrId"`
+		Secret string `json:"pollSecret"`
+		QRData string `json:"qrData"`
+	}
+	if err := json.Unmarshal([]byte(body), &create); err != nil || create.QRID == "" || create.Secret == "" || !strings.HasPrefix(create.QRData, "data:image/png;base64,") {
+		t.Fatalf("生成返回异常: %s", body)
+	}
+
+	// 2) pending + secret 错误应 expired（偷拍二维码者无 secret）
+	_, body = e.getJSON(t, "/api/v1/login/qr/status?code="+create.QRID+"&secret="+create.Secret)
+	if !strings.Contains(body, "pending") {
+		t.Fatalf("应 pending: %s", body)
+	}
+	_, body = e.getJSON(t, "/api/v1/login/qr/status?code="+create.QRID+"&secret=wrong")
+	if !strings.Contains(body, "expired") {
+		t.Fatalf("错误 secret 应 expired: %s", body)
+	}
+
+	// 3) 未登录不能确认（302）
+	resp, _ = e.get(t, "/login/qr/confirm?code="+create.QRID)
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("未登录确认应 302，实际 %d", resp.StatusCode)
+	}
+
+	// 4) 已登录 + 正确 csrf 确认
+	e.login(t)
+	q, err := e.st.GetLoginQR(context.Background(), create.QRID)
+	if err != nil || q.CSRFToken == "" {
+		t.Fatalf("取码失败: %v", err)
+	}
+	resp = e.postForm(t, "/login/qr/confirm", url.Values{"qrId": {create.QRID}, "csrf": {q.CSRFToken}})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("确认失败 %d", resp.StatusCode)
+	}
+
+	// 5) 轮询成功（此时同一 jar；验证契约 ok）
+	_, body = e.getJSON(t, "/api/v1/login/qr/status?code="+create.QRID+"&secret="+create.Secret)
+	if !strings.Contains(body, "ok") {
+		t.Fatalf("轮询应 ok: %s", body)
+	}
+
+	// 6) 码一次性：再次轮询 expired
+	_, body = e.getJSON(t, "/api/v1/login/qr/status?code="+create.QRID+"&secret="+create.Secret)
+	if !strings.Contains(body, "expired") {
+		t.Fatalf("码应一次性: %s", body)
+	}
+}
